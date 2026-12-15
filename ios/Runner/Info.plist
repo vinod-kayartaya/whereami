@@ -7,7 +7,9 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Whereami</string>
+	<string>Where Am I?</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Where Am I? needs your GPS location to identify your current locality and discover nearby places.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

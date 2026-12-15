@@ -1,0 +1,971 @@
+import 'package:material_ui/material_ui.dart';
+import '../models/nearby_place.dart';
+import '../models/search_history_entry.dart';
+import '../services/history_service.dart';
+import '../services/location_service.dart';
+import '../services/places_service.dart';
+import '../theme/app_theme.dart';
+import 'history_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  final LocationService? locationService;
+  final PlacesService? placesService;
+  final HistoryService? historyService;
+
+  const HomeScreen({
+    super.key,
+    this.locationService,
+    this.placesService,
+    this.historyService,
+  });
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  late final LocationService _locationService;
+  late final PlacesService _placesService;
+  late final HistoryService _historyService;
+  late final AnimationController _pulseController;
+
+  bool _hasSearched = false;
+  bool _isLoadingLocation = false;
+  bool _isLoadingPlaces = false;
+  String? _errorMessage;
+  bool _openSettingsSuggested = false;
+
+  LocationResult? _currentLocation;
+  List<NearbyPlace> _places = [];
+  String? _placesWarning;
+  PlaceCategory? _selectedCategory;
+  DateTime? _viewingTimestamp;
+  int _historyCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _locationService = widget.locationService ?? LocationService();
+    _placesService = widget.placesService ?? PlacesService();
+    _historyService = widget.historyService ?? HistoryService();
+
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat();
+
+    _refreshHistoryCount();
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshHistoryCount() async {
+    final entries = await _historyService.loadHistory();
+    if (!mounted) return;
+    setState(() {
+      _historyCount = entries.length;
+    });
+  }
+
+  Future<void> _findWhereAmI() async {
+    if (_isLoadingLocation) return;
+    _pulseController.stop();
+
+    setState(() {
+      _hasSearched = true;
+      _isLoadingLocation = true;
+      _isLoadingPlaces = true;
+      _errorMessage = null;
+      _placesWarning = null;
+      _openSettingsSuggested = false;
+      _selectedCategory = null;
+      _viewingTimestamp = null;
+    });
+
+    try {
+      final location = await _locationService.detectCurrentLocation();
+      if (!mounted) return;
+      setState(() {
+        _currentLocation = location;
+        _isLoadingLocation = false;
+      });
+
+      List<NearbyPlace> places = [];
+      String? placesWarning;
+      try {
+        places = await _placesService.fetchNearbyPlaces(
+          location.latitude,
+          location.longitude,
+        );
+      } catch (_) {
+        placesWarning =
+            'Could not load nearby places right now. Check your internet connection and try again.';
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _places = places;
+        _placesWarning = placesWarning;
+        _isLoadingPlaces = false;
+      });
+
+      final entry = SearchHistoryEntry(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        localityName: location.localityName,
+        fullAddress: location.fullAddress,
+        latitude: location.latitude,
+        longitude: location.longitude,
+        timestamp: DateTime.now(),
+        places: places,
+      );
+      final updated = await _historyService.addEntry(entry);
+      if (!mounted) return;
+      setState(() {
+        _historyCount = updated.length;
+      });
+    } on LocationFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingLocation = false;
+        _isLoadingPlaces = false;
+        _errorMessage = e.message;
+        _openSettingsSuggested = e.openSettingsSuggested;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingLocation = false;
+        _isLoadingPlaces = false;
+        _errorMessage =
+            'Unable to get your current GPS location. Please try again.';
+      });
+    }
+  }
+
+  Future<void> _openHistory() async {
+    Navigator.of(context).pop(); // close drawer
+    final selected = await Navigator.of(context).push<SearchHistoryEntry>(
+      MaterialPageRoute(
+        builder: (_) => HistoryScreen(historyService: _historyService),
+      ),
+    );
+    await _refreshHistoryCount();
+    if (selected != null && mounted) {
+      setState(() {
+        _hasSearched = true;
+        _isLoadingLocation = false;
+        _isLoadingPlaces = false;
+        _errorMessage = null;
+        _placesWarning = null;
+        _selectedCategory = null;
+        _currentLocation = LocationResult(
+          latitude: selected.latitude,
+          longitude: selected.longitude,
+          localityName: selected.localityName,
+          fullAddress: selected.fullAddress,
+        );
+        _places = selected.places;
+        _viewingTimestamp = selected.timestamp;
+      });
+    }
+  }
+
+  List<NearbyPlace> get _filteredPlaces {
+    if (_selectedCategory == null) return _places;
+    return _places.where((p) => p.category == _selectedCategory).toList();
+  }
+
+  Set<PlaceCategory> get _availableCategories {
+    return _places.map((p) => p.category).toSet();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      key: _scaffoldKey,
+      drawer: _buildDrawer(),
+      body: SafeArea(
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                _buildHeader(),
+                Expanded(
+                  child: _hasSearched
+                      ? _buildResultsArea()
+                      : _buildInitialPrompt(),
+                ),
+              ],
+            ),
+            _buildAnimatedActionButton(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Container(
+      height: 64,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: const BoxDecoration(
+        color: AppColors.forestGreen,
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x1F000000),
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            key: const Key('menu_button'),
+            icon: const Icon(Icons.menu_rounded, color: AppColors.white),
+            tooltip: 'Menu',
+            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+          ),
+          const SizedBox(width: 4),
+          const Expanded(
+            child: Text(
+              'Where Am I?',
+              style: TextStyle(
+                color: AppColors.white,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.3,
+              ),
+            ),
+          ),
+          if (_hasSearched) const SizedBox(width: 56),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInitialPrompt() {
+    return Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.softMint, AppColors.white],
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(32, 0, 32, 48),
+            child: Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.mintTint,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text(
+                    'No login required • Stored on your phone',
+                    style: TextStyle(
+                      color: AppColors.forestGreen,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Tap the button above to detect your current area and discover nearby temples, hotels, hospitals, shops & tourist spots.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 14,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAnimatedActionButton() {
+    final bool compact = _hasSearched;
+
+    return AnimatedAlign(
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.easeInOutCubic,
+      alignment: compact ? Alignment.topRight : Alignment.center,
+      child: AnimatedPadding(
+        duration: const Duration(milliseconds: 520),
+        curve: Curves.easeInOutCubic,
+        padding: compact
+            ? const EdgeInsets.only(top: 9, right: 12)
+            : EdgeInsets.zero,
+        child: Tooltip(
+          message: compact ? 'Check Again' : 'Where Am I?',
+          child: GestureDetector(
+            key: const Key('where_am_i_button'),
+            onTap: _findWhereAmI,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (!compact)
+                  AnimatedBuilder(
+                    animation: _pulseController,
+                    builder: (context, _) {
+                      final t = _pulseController.value;
+                      return Container(
+                        width: 204 + (t * 44),
+                        height: 204 + (t * 44),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppColors.leafGreen
+                              .withValues(alpha: (1 - t) * 0.22),
+                        ),
+                      );
+                    },
+                  ),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 520),
+                  curve: Curves.easeInOutCubic,
+                  width: compact ? 46 : 204,
+                  height: compact ? 46 : 204,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: compact
+                          ? const [AppColors.white, AppColors.mintTint]
+                          : const [
+                              AppColors.leafGreen,
+                              AppColors.emeraldGreen,
+                              AppColors.forestGreen,
+                            ],
+                    ),
+                    border: Border.all(
+                      color: compact
+                          ? AppColors.mintTint
+                          : AppColors.white.withValues(alpha: 0.85),
+                      width: compact ? 2 : 5,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.forestGreen
+                            .withValues(alpha: compact ? 0.25 : 0.35),
+                        blurRadius: compact ? 8 : 26,
+                        offset: Offset(0, compact ? 2 : 10),
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 180),
+                          child: compact
+                              ? (_isLoadingLocation
+                                  ? const SizedBox(
+                                      key: ValueKey('compact_loading'),
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.4,
+                                        color: AppColors.forestGreen,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.my_location_rounded,
+                                      key: ValueKey('compact_icon'),
+                                      color: AppColors.forestGreen,
+                                      size: 22,
+                                    ))
+                              : const Padding(
+                                  key: ValueKey('big_content'),
+                                  padding: EdgeInsets.all(16),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.location_on_rounded,
+                                        color: AppColors.white,
+                                        size: 54,
+                                      ),
+                                      SizedBox(height: 10),
+                                      Text(
+                                        'Where Am I?',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: AppColors.white,
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.bold,
+                                          letterSpacing: 0.4,
+                                        ),
+                                      ),
+                                      SizedBox(height: 4),
+                                      Text(
+                                        'Tap to locate',
+                                        style: TextStyle(
+                                          color: AppColors.mintTint,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildResultsArea() {
+    if (_isLoadingLocation) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: AppColors.emeraldGreen),
+            SizedBox(height: 16),
+            Text(
+              'Finding your GPS location...',
+              style: TextStyle(
+                color: AppColors.textDark,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            SizedBox(height: 6),
+            Text(
+              'Matching closest locality & nearby places',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: const BoxDecoration(
+                      color: AppColors.mintTint,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.location_off_rounded,
+                      size: 32,
+                      color: AppColors.forestGreen,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Location Unavailable',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.textMuted,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: _findWhereAmI,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Try Again'),
+                      ),
+                      if (_openSettingsSuggested)
+                        OutlinedButton.icon(
+                          onPressed: _locationService.openAppSettings,
+                          icon: const Icon(Icons.settings_rounded),
+                          label: const Text('Open Settings'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final location = _currentLocation;
+    if (location == null) return const SizedBox.shrink();
+
+    final availableCategories = _availableCategories;
+    final filtered = _filteredPlaces;
+
+    return RefreshIndicator(
+      color: AppColors.emeraldGreen,
+      onRefresh: _findWhereAmI,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          _buildLocationCard(location),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              const Text(
+                'Popular Nearby Places',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textDark,
+                ),
+              ),
+              const Spacer(),
+              if (!_isLoadingPlaces)
+                Text(
+                  '${filtered.length} found',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.emeraldGreen,
+                  ),
+                ),
+            ],
+          ),
+          if (availableCategories.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: const Text('All'),
+                      selected: _selectedCategory == null,
+                      onSelected: (_) {
+                        setState(() => _selectedCategory = null);
+                      },
+                    ),
+                  ),
+                  ...PlaceCategory.values
+                      .where(availableCategories.contains)
+                      .map(
+                        (cat) => Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            avatar: Icon(
+                              cat.icon,
+                              size: 16,
+                              color: _selectedCategory == cat
+                                  ? AppColors.white
+                                  : AppColors.emeraldGreen,
+                            ),
+                            label: Text(cat.label),
+                            selected: _selectedCategory == cat,
+                            onSelected: (_) {
+                              setState(() {
+                                _selectedCategory =
+                                    _selectedCategory == cat ? null : cat;
+                              });
+                            },
+                          ),
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          if (_isLoadingPlaces)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(
+                child: Column(
+                  children: [
+                    CircularProgressIndicator(color: AppColors.emeraldGreen),
+                    SizedBox(height: 12),
+                    Text(
+                      'Discovering nearby temples, hotels, hospitals & more...',
+                      style: TextStyle(color: AppColors.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (_placesWarning != null)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    const Icon(
+                      Icons.wifi_off_rounded,
+                      color: AppColors.emeraldGreen,
+                      size: 36,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      _placesWarning!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppColors.textMuted),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _findWhereAmI,
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (filtered.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.explore_off_rounded,
+                      color: AppColors.emeraldGreen,
+                      size: 36,
+                    ),
+                    SizedBox(height: 10),
+                    Text(
+                      'No places found in this category nearby.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            ...filtered.map(_buildPlaceTile),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLocationCard(LocationResult location) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.forestGreen, AppColors.emeraldGreen],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.forestGreen.withValues(alpha: 0.25),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.location_on_rounded,
+                      color: AppColors.white,
+                      size: 14,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _viewingTimestamp == null
+                          ? 'CURRENT LOCALITY'
+                          : 'SAVED HISTORY',
+                      style: const TextStyle(
+                        color: AppColors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${location.latitude.toStringAsFixed(4)}, ${location.longitude.toStringAsFixed(4)}',
+                style: const TextStyle(
+                  color: AppColors.mintTint,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            location.localityName,
+            style: const TextStyle(
+              color: AppColors.white,
+              fontSize: 26,
+              fontWeight: FontWeight.bold,
+              height: 1.15,
+            ),
+          ),
+          if (location.fullAddress.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              location.fullAddress,
+              style: const TextStyle(
+                color: AppColors.mintTint,
+                fontSize: 13.5,
+                height: 1.35,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlaceTile(NearbyPlace place) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Card(
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 6,
+          ),
+          leading: Container(
+            width: 44,
+            height: 44,
+            decoration: const BoxDecoration(
+              color: AppColors.mintTint,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              place.category.icon,
+              color: AppColors.emeraldGreen,
+              size: 22,
+            ),
+          ),
+          title: Text(
+            place.name,
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+              color: AppColors.textDark,
+            ),
+          ),
+          subtitle: Text(
+            place.subtitle ?? place.category.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: AppColors.textMuted,
+              fontSize: 13,
+            ),
+          ),
+          trailing: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: AppColors.softMint,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.borderGreen),
+            ),
+            child: Text(
+              place.formattedDistance,
+              style: const TextStyle(
+                color: AppColors.forestGreen,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDrawer() {
+    return Drawer(
+      backgroundColor: AppColors.white,
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 48, 20, 24),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [AppColors.forestGreen, AppColors.emeraldGreen],
+              ),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  radius: 28,
+                  backgroundColor: AppColors.white,
+                  child: Icon(
+                    Icons.location_on_rounded,
+                    color: AppColors.emeraldGreen,
+                    size: 30,
+                  ),
+                ),
+                SizedBox(height: 14),
+                Text(
+                  'Where Am I?',
+                  style: TextStyle(
+                    color: AppColors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Private • No account required',
+                  style: TextStyle(
+                    color: AppColors.mintTint,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ListTile(
+            leading: const Icon(
+              Icons.my_location_rounded,
+              color: AppColors.emeraldGreen,
+            ),
+            title: const Text(
+              'Check Current Location',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            onTap: () {
+              Navigator.of(context).pop();
+              _findWhereAmI();
+            },
+          ),
+          ListTile(
+            key: const Key('drawer_history_tile'),
+            leading: const Icon(
+              Icons.history_rounded,
+              color: AppColors.emeraldGreen,
+            ),
+            title: const Text(
+              'Search History',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            trailing: _historyCount > 0
+                ? Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.mintTint,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      '$_historyCount',
+                      style: const TextStyle(
+                        color: AppColors.forestGreen,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ),
+                  )
+                : null,
+            onTap: _openHistory,
+          ),
+          const Divider(height: 24),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 18,
+                  color: AppColors.textMuted,
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'All search history is stored locally on your phone. Nothing is tied to any user login.',
+                    style: TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 12.5,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

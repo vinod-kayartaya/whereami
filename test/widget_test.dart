@@ -1,30 +1,186 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:whereami/main.dart';
+import 'package:whereami/models/nearby_place.dart';
+import 'package:whereami/models/search_history_entry.dart';
+import 'package:whereami/screens/home_screen.dart';
+import 'package:whereami/screens/splash_screen.dart';
+import 'package:whereami/services/history_service.dart';
+import 'package:whereami/services/location_service.dart';
+import 'package:whereami/services/places_service.dart';
+
+class _FakeLocationService extends LocationService {
+  final LocationResult result;
+
+  _FakeLocationService(this.result);
+
+  @override
+  Future<LocationResult> detectCurrentLocation() async => result;
+}
+
+class _FakePlacesService extends PlacesService {
+  final List<NearbyPlace> places;
+
+  _FakePlacesService(this.places);
+
+  @override
+  Future<List<NearbyPlace>> fetchNearbyPlaces(
+    double latitude,
+    double longitude, {
+    int radiusMeters = 2500,
+    int limit = 30,
+  }) async =>
+      places;
+}
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  const sampleLocation = LocationResult(
+    latitude: 12.9716,
+    longitude: 77.5946,
+    localityName: 'Indiranagar',
+    fullAddress: 'Indiranagar, Bengaluru, Karnataka, India',
+  );
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+  const samplePlaces = [
+    NearbyPlace(
+      id: 'p1',
+      name: 'Sri Someshwara Temple',
+      category: PlaceCategory.temple,
+      distanceMeters: 240,
+      latitude: 12.972,
+      longitude: 77.595,
+      subtitle: 'Hindu place of worship',
+    ),
+    NearbyPlace(
+      id: 'p2',
+      name: 'Green Valley Hospital',
+      category: PlaceCategory.hospital,
+      distanceMeters: 620,
+      latitude: 12.975,
+      longitude: 77.598,
+      subtitle: 'Hospital & Health',
+    ),
+    NearbyPlace(
+      id: 'p3',
+      name: 'Emerald Residency Hotel',
+      category: PlaceCategory.hotel,
+      distanceMeters: 1250,
+      latitude: 12.980,
+      longitude: 77.600,
+      subtitle: '100 Feet Road',
+    ),
+  ];
+
+  testWidgets('Shows big Where Am I? button initially and moves to top-right after tap',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      WhereAmIApp(
+        homeOverride: HomeScreen(
+          locationService: _FakeLocationService(sampleLocation),
+          placesService: _FakePlacesService(samplePlaces),
+          historyService: HistoryService(),
+        ),
+      ),
+    );
     await tester.pump();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    final buttonFinder = find.byKey(const Key('where_am_i_button'));
+    expect(buttonFinder, findsOneWidget);
+    expect(find.text('Tap to locate'), findsOneWidget);
+
+    final initialSize = tester.getSize(buttonFinder);
+    expect(initialSize.width, greaterThanOrEqualTo(200));
+
+    await tester.tap(buttonFinder);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Indiranagar'), findsOneWidget);
+    expect(find.text('Sri Someshwara Temple'), findsOneWidget);
+    expect(find.text('Green Valley Hospital'), findsOneWidget);
+    expect(find.text('Emerald Residency Hotel'), findsOneWidget);
+
+    // Button shrank and moved to top-right corner
+    final compactSize = tester.getSize(buttonFinder);
+    expect(compactSize.width, lessThan(60));
+    final compactCenter = tester.getCenter(buttonFinder);
+    expect(compactCenter.dy, lessThan(100));
+    expect(compactCenter.dx, greaterThan(600));
+
+    // Category filter chip works
+    await tester.tap(find.text('Temple & Worship'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sri Someshwara Temple'), findsOneWidget);
+    expect(find.text('Green Valley Hospital'), findsNothing);
+  });
+
+  testWidgets('History is saved locally and manageable from the menu',
+      (WidgetTester tester) async {
+    final historyService = HistoryService();
+
+    await tester.pumpWidget(
+      WhereAmIApp(
+        homeOverride: HomeScreen(
+          locationService: _FakeLocationService(sampleLocation),
+          placesService: _FakePlacesService(samplePlaces),
+          historyService: historyService,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Perform a search so it gets saved
+    await tester.tap(find.byKey(const Key('where_am_i_button')));
+    await tester.pumpAndSettle();
+
+    // Add a second history entry to test multi-select / clear
+    await historyService.addEntry(
+      SearchHistoryEntry(
+        id: 'old-1',
+        localityName: 'MG Road',
+        fullAddress: 'MG Road, Bengaluru',
+        latitude: 12.975,
+        longitude: 77.606,
+        timestamp: DateTime(2026, 12, 14, 10, 30),
+        places: const [],
+      ),
+    );
+
+    // Open menu drawer and go to Search History
+    await tester.tap(find.byKey(const Key('menu_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drawer_history_tile')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Search History'), findsOneWidget);
+    expect(find.text('Indiranagar'), findsOneWidget);
+    expect(find.text('MG Road'), findsOneWidget);
+
+    // Tapping an entry returns to HomeScreen and displays it
+    await tester.tap(find.text('MG Road'));
+    await tester.pumpAndSettle();
+    expect(find.text('SAVED HISTORY'), findsOneWidget);
+    expect(find.text('MG Road'), findsOneWidget);
+  });
+
+  testWidgets('SplashScreen transitions to next screen',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const WhereAmIApp(
+        homeOverride: SplashScreen(
+          duration: Duration(milliseconds: 200),
+          nextScreen: Scaffold(body: Center(child: Text('Ready'))),
+        ),
+      ),
+    );
+
+    expect(find.text('Where Am I?'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Ready'), findsOneWidget);
   });
 }
