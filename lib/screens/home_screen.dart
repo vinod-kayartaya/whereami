@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import '../models/nearby_place.dart';
 import '../models/search_history_entry.dart';
 import '../services/history_service.dart';
