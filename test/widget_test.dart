@@ -58,15 +58,24 @@ void main() {
     ),
     NearbyPlace(
       id: 'p2',
+      name: 'Apollo Medical Shop',
+      category: PlaceCategory.medical,
+      distanceMeters: 380,
+      latitude: 12.973,
+      longitude: 77.596,
+      subtitle: 'Medical Shop',
+    ),
+    NearbyPlace(
+      id: 'p3',
       name: 'Green Valley Hospital',
       category: PlaceCategory.hospital,
       distanceMeters: 620,
       latitude: 12.975,
       longitude: 77.598,
-      subtitle: 'Hospital & Health',
+      subtitle: 'Hospital & Clinic',
     ),
     NearbyPlace(
-      id: 'p3',
+      id: 'p4',
       name: 'Emerald Residency Hotel',
       category: PlaceCategory.hotel,
       distanceMeters: 1250,
@@ -78,12 +87,17 @@ void main() {
 
   testWidgets('Shows big Where Am I? button initially and moves to top-right after tap',
       (WidgetTester tester) async {
+    NearbyPlace? directedPlace;
+
     await tester.pumpWidget(
       WhereAmIApp(
         homeOverride: HomeScreen(
           locationService: _FakeLocationService(sampleLocation),
           placesService: _FakePlacesService(samplePlaces),
           historyService: HistoryService(),
+          onOpenPlaceDirections: (place) async {
+            directedPlace = place;
+          },
         ),
       ),
     );
@@ -101,7 +115,13 @@ void main() {
 
     expect(find.text('Indiranagar'), findsOneWidget);
     expect(find.text('Sri Someshwara Temple'), findsOneWidget);
+    expect(find.text('Apollo Medical Shop'), findsOneWidget);
     expect(find.text('Green Valley Hospital'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Emerald Residency Hotel'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Emerald Residency Hotel'), findsOneWidget);
 
     // Button shrank and moved to top-right corner
@@ -111,10 +131,16 @@ void main() {
     expect(compactCenter.dy, lessThan(100));
     expect(compactCenter.dx, greaterThan(600));
 
+    // Tapping a place opens Google Maps directions for it
+    await tester.tap(find.text('Apollo Medical Shop'));
+    await tester.pumpAndSettle();
+    expect(directedPlace?.id, 'p2');
+
     // Category filter chip works
     await tester.tap(find.text('Temple & Worship'));
     await tester.pumpAndSettle();
     expect(find.text('Sri Someshwara Temple'), findsOneWidget);
+    expect(find.text('Apollo Medical Shop'), findsNothing);
     expect(find.text('Green Valley Hospital'), findsNothing);
   });
 

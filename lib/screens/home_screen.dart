@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/nearby_place.dart';
 import '../models/search_history_entry.dart';
 import '../services/history_service.dart';
@@ -11,12 +12,14 @@ class HomeScreen extends StatefulWidget {
   final LocationService? locationService;
   final PlacesService? placesService;
   final HistoryService? historyService;
+  final Future<void> Function(NearbyPlace place)? onOpenPlaceDirections;
 
   const HomeScreen({
     super.key,
     this.locationService,
     this.placesService,
     this.historyService,
+    this.onOpenPlaceDirections,
   });
 
   @override
@@ -787,11 +790,39 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  Future<void> _openDirections(NearbyPlace place) async {
+    if (widget.onOpenPlaceDirections != null) {
+      await widget.onOpenPlaceDirections!(place);
+      return;
+    }
+
+    final uri = Uri.https('www.google.com', '/maps/dir/', {
+      'api': '1',
+      'destination': '${place.latitude},${place.longitude}',
+    });
+
+    final launched = await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    );
+
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open Google Maps for directions.'),
+          backgroundColor: AppColors.dangerRed,
+        ),
+      );
+    }
+  }
+
   Widget _buildPlaceTile(NearbyPlace place) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Card(
+        clipBehavior: Clip.antiAlias,
         child: ListTile(
+          onTap: () => _openDirections(place),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 14,
             vertical: 6,
@@ -825,21 +856,33 @@ class _HomeScreenState extends State<HomeScreen>
               fontSize: 13,
             ),
           ),
-          trailing: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: AppColors.softMint,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.borderGreen),
-            ),
-            child: Text(
-              place.formattedDistance,
-              style: const TextStyle(
-                color: AppColors.forestGreen,
-                fontWeight: FontWeight.w700,
-                fontSize: 12,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.softMint,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.borderGreen),
+                ),
+                child: Text(
+                  place.formattedDistance,
+                  style: const TextStyle(
+                    color: AppColors.forestGreen,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.directions_rounded,
+                color: AppColors.emeraldGreen,
+                size: 22,
+              ),
+            ],
           ),
         ),
       ),

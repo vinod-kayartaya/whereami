@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 
 enum PlaceCategory {
   temple,
-  hotel,
+  medical,
   hospital,
+  hotel,
   tourist,
   shop,
   restaurant,
@@ -15,10 +16,12 @@ extension PlaceCategoryInfo on PlaceCategory {
     switch (this) {
       case PlaceCategory.temple:
         return 'Temple & Worship';
+      case PlaceCategory.medical:
+        return 'Medical Shop';
+      case PlaceCategory.hospital:
+        return 'Hospital & Clinic';
       case PlaceCategory.hotel:
         return 'Hotel & Stay';
-      case PlaceCategory.hospital:
-        return 'Hospital & Health';
       case PlaceCategory.tourist:
         return 'Tourist Place';
       case PlaceCategory.shop:
@@ -34,10 +37,12 @@ extension PlaceCategoryInfo on PlaceCategory {
     switch (this) {
       case PlaceCategory.temple:
         return Icons.temple_hindu_rounded;
-      case PlaceCategory.hotel:
-        return Icons.hotel_rounded;
+      case PlaceCategory.medical:
+        return Icons.local_pharmacy_rounded;
       case PlaceCategory.hospital:
         return Icons.local_hospital_rounded;
+      case PlaceCategory.hotel:
+        return Icons.hotel_rounded;
       case PlaceCategory.tourist:
         return Icons.photo_camera_rounded;
       case PlaceCategory.shop:

@@ -59,12 +59,16 @@ class PlacesService {
     final query = '''
 [out:json][timeout:12];
 (
-  node(around:$radiusMeters,$latitude,$longitude)["amenity"~"place_of_worship|hospital|clinic|pharmacy|restaurant|cafe|marketplace"]["name"];
-  way(around:$radiusMeters,$latitude,$longitude)["amenity"~"place_of_worship|hospital|clinic|pharmacy|restaurant|cafe|marketplace"]["name"];
+  node(around:$radiusMeters,$latitude,$longitude)["amenity"~"place_of_worship|hospital|clinic|doctors|pharmacy|restaurant|cafe|marketplace"]["name"];
+  way(around:$radiusMeters,$latitude,$longitude)["amenity"~"place_of_worship|hospital|clinic|doctors|pharmacy|restaurant|cafe|marketplace"]["name"];
+  node(around:$radiusMeters,$latitude,$longitude)["building"="temple"]["name"];
+  way(around:$radiusMeters,$latitude,$longitude)["building"="temple"]["name"];
+  node(around:$radiusMeters,$latitude,$longitude)["healthcare"~"pharmacy|clinic|hospital"]["name"];
+  way(around:$radiusMeters,$latitude,$longitude)["healthcare"~"pharmacy|clinic|hospital"]["name"];
   node(around:$radiusMeters,$latitude,$longitude)["tourism"~"hotel|guest_house|resort|attraction|museum|viewpoint|monument"]["name"];
   way(around:$radiusMeters,$latitude,$longitude)["tourism"~"hotel|guest_house|resort|attraction|museum|viewpoint|monument"]["name"];
-  node(around:$radiusMeters,$latitude,$longitude)["shop"~"supermarket|mall|department_store|convenience"]["name"];
-  way(around:$radiusMeters,$latitude,$longitude)["shop"~"supermarket|mall|department_store|convenience"]["name"];
+  node(around:$radiusMeters,$latitude,$longitude)["shop"~"chemist|medical_supply|supermarket|mall|department_store|convenience"]["name"];
+  way(around:$radiusMeters,$latitude,$longitude)["shop"~"chemist|medical_supply|supermarket|mall|department_store|convenience"]["name"];
   node(around:$radiusMeters,$latitude,$longitude)["historic"]["name"];
   node(around:$radiusMeters,$latitude,$longitude)["leisure"="park"]["name"];
 );
@@ -180,6 +184,8 @@ out center 60;
 
     const queries = <(String, PlaceCategory)>[
       ('temple', PlaceCategory.temple),
+      ('pharmacy', PlaceCategory.medical),
+      ('medical shop', PlaceCategory.medical),
       ('hospital', PlaceCategory.hospital),
       ('hotel', PlaceCategory.hotel),
       ('supermarket', PlaceCategory.shop),
@@ -325,13 +331,25 @@ out center 60;
     final amenity = tags['amenity'] as String?;
     final tourism = tags['tourism'] as String?;
     final shop = tags['shop'] as String?;
+    final healthcare = tags['healthcare'] as String?;
+    final building = tags['building'] as String?;
     final historic = tags['historic'] as String?;
     final leisure = tags['leisure'] as String?;
 
-    if (amenity == 'place_of_worship') return PlaceCategory.temple;
+    if (amenity == 'place_of_worship' || building == 'temple') {
+      return PlaceCategory.temple;
+    }
+    if (amenity == 'pharmacy' ||
+        shop == 'chemist' ||
+        shop == 'medical_supply' ||
+        healthcare == 'pharmacy') {
+      return PlaceCategory.medical;
+    }
     if (amenity == 'hospital' ||
         amenity == 'clinic' ||
-        amenity == 'pharmacy') {
+        amenity == 'doctors' ||
+        healthcare == 'hospital' ||
+        healthcare == 'clinic') {
       return PlaceCategory.hospital;
     }
     if (tourism == 'hotel' ||
