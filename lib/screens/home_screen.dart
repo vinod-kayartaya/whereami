@@ -987,6 +987,55 @@ class _HomeScreenState extends State<HomeScreen>
               ],
             ),
           ),
+          const Spacer(),
+          const Divider(height: 1),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+              child: SizedBox(
+                width: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Developed by',
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Vinod Kumar Kayartaya',
+                      style: TextStyle(
+                        color: AppColors.textDark,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    InkWell(
+                      onTap: () => launchUrl(
+                        Uri.parse('https://vinod.co'),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                      child: const Text(
+                        'https://vinod.co',
+                        style: TextStyle(
+                          color: AppColors.emeraldGreen,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          decoration: TextDecoration.underline,
+                          decorationColor: AppColors.emeraldGreen,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
