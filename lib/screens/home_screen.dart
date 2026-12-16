@@ -195,19 +195,19 @@ class _HomeScreenState extends State<HomeScreen>
       key: _scaffoldKey,
       drawer: _buildDrawer(),
       body: SafeArea(
-        child: Stack(
+        child: Column(
           children: [
-            Column(
-              children: [
-                _buildHeader(),
-                Expanded(
-                  child: _hasSearched
+            _buildHeader(),
+            Expanded(
+              child: Stack(
+                children: [
+                  _hasSearched
                       ? _buildResultsArea()
                       : _buildInitialPrompt(),
-                ),
-              ],
+                  _buildAnimatedActionButton(),
+                ],
+              ),
             ),
-            _buildAnimatedActionButton(),
           ],
         ),
       ),
@@ -248,7 +248,6 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
           ),
-          if (_hasSearched) const SizedBox(width: 56),
         ],
       ),
     );
@@ -264,46 +263,6 @@ class _HomeScreenState extends State<HomeScreen>
           colors: [AppColors.softMint, AppColors.white],
         ),
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(32, 0, 32, 48),
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.mintTint,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    'No login required • Stored on your phone',
-                    style: TextStyle(
-                      color: AppColors.forestGreen,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Tap the button above to detect your current area and discover nearby temples, hotels, hospitals, shops & tourist spots.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppColors.textMuted,
-                    fontSize: 14,
-                    height: 1.45,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -313,13 +272,11 @@ class _HomeScreenState extends State<HomeScreen>
     return AnimatedAlign(
       duration: const Duration(milliseconds: 520),
       curve: Curves.easeInOutCubic,
-      alignment: compact ? Alignment.topRight : Alignment.center,
+      alignment: compact ? Alignment.topCenter : Alignment.center,
       child: AnimatedPadding(
         duration: const Duration(milliseconds: 520),
         curve: Curves.easeInOutCubic,
-        padding: compact
-            ? const EdgeInsets.only(top: 9, right: 12)
-            : EdgeInsets.zero,
+        padding: compact ? const EdgeInsets.only(top: 12) : EdgeInsets.zero,
         child: Tooltip(
           message: compact ? 'Check Again' : 'Where Am I?',
           child: GestureDetector(
@@ -347,33 +304,29 @@ class _HomeScreenState extends State<HomeScreen>
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 520),
                   curve: Curves.easeInOutCubic,
-                  width: compact ? 46 : 204,
-                  height: compact ? 46 : 204,
+                  width: compact ? 102 : 204,
+                  height: compact ? 102 : 204,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: LinearGradient(
+                    gradient: const LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: compact
-                          ? const [AppColors.white, AppColors.mintTint]
-                          : const [
-                              AppColors.leafGreen,
-                              AppColors.emeraldGreen,
-                              AppColors.forestGreen,
-                            ],
+                      colors: [
+                        AppColors.leafGreen,
+                        AppColors.emeraldGreen,
+                        AppColors.forestGreen,
+                      ],
                     ),
                     border: Border.all(
-                      color: compact
-                          ? AppColors.mintTint
-                          : AppColors.white.withValues(alpha: 0.85),
-                      width: compact ? 2 : 5,
+                      color: AppColors.white.withValues(alpha: 0.85),
+                      width: compact ? 3 : 5,
                     ),
                     boxShadow: [
                       BoxShadow(
                         color: AppColors.forestGreen
                             .withValues(alpha: compact ? 0.25 : 0.35),
-                        blurRadius: compact ? 8 : 26,
-                        offset: Offset(0, compact ? 2 : 10),
+                        blurRadius: compact ? 12 : 26,
+                        offset: Offset(0, compact ? 4 : 10),
                       ),
                     ],
                   ),
@@ -387,18 +340,36 @@ class _HomeScreenState extends State<HomeScreen>
                               ? (_isLoadingLocation
                                   ? const SizedBox(
                                       key: ValueKey('compact_loading'),
-                                      width: 20,
-                                      height: 20,
+                                      width: 28,
+                                      height: 28,
                                       child: CircularProgressIndicator(
-                                        strokeWidth: 2.4,
-                                        color: AppColors.forestGreen,
+                                        strokeWidth: 3,
+                                        color: AppColors.white,
                                       ),
                                     )
-                                  : const Icon(
-                                      Icons.my_location_rounded,
-                                      key: ValueKey('compact_icon'),
-                                      color: AppColors.forestGreen,
-                                      size: 22,
+                                  : const Padding(
+                                      key: ValueKey('compact_content'),
+                                      padding: EdgeInsets.all(10),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.my_location_rounded,
+                                            color: AppColors.white,
+                                            size: 28,
+                                          ),
+                                          SizedBox(height: 4),
+                                          Text(
+                                            'Where Am I?',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              color: AppColors.white,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ))
                               : const Padding(
                                   key: ValueKey('big_content'),
@@ -552,7 +523,7 @@ class _HomeScreenState extends State<HomeScreen>
       color: AppColors.emeraldGreen,
       onRefresh: _findWhereAmI,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 128, 16, 28),
         children: [
           _buildLocationCard(location),
           const SizedBox(height: 20),

@@ -106,6 +106,7 @@ void main() {
     final buttonFinder = find.byKey(const Key('where_am_i_button'));
     expect(buttonFinder, findsOneWidget);
     expect(find.text('Tap to locate'), findsOneWidget);
+    expect(find.text('No login required • Stored on your phone'), findsNothing);
 
     final initialSize = tester.getSize(buttonFinder);
     expect(initialSize.width, greaterThanOrEqualTo(200));
@@ -116,6 +117,11 @@ void main() {
     expect(find.text('Indiranagar'), findsOneWidget);
     expect(find.text('Sri Someshwara Temple'), findsOneWidget);
     expect(find.text('Apollo Medical Shop'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Green Valley Hospital'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Green Valley Hospital'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Emerald Residency Hotel'),
@@ -124,12 +130,13 @@ void main() {
     );
     expect(find.text('Emerald Residency Hotel'), findsOneWidget);
 
-    // Button shrank and moved to top-right corner
+    // Button shrank by 50% and slid to center-top under the top bar
     final compactSize = tester.getSize(buttonFinder);
-    expect(compactSize.width, lessThan(60));
+    expect(compactSize.width, closeTo(initialSize.width * 0.5, 1.0));
     final compactCenter = tester.getCenter(buttonFinder);
-    expect(compactCenter.dy, lessThan(100));
-    expect(compactCenter.dx, greaterThan(600));
+    expect(compactCenter.dx, closeTo(400, 1.0));
+    expect(compactCenter.dy, greaterThan(64));
+    expect(compactCenter.dy, lessThan(160));
 
     // Tapping a place opens Google Maps directions for it
     await tester.tap(find.text('Apollo Medical Shop'));
