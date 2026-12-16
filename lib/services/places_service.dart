@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:http/http.dart' as http;
@@ -5,6 +6,12 @@ import '../models/nearby_place.dart';
 
 class PlacesService {
   final http.Client _httpClient;
+
+  static const List<String> _overpassMirrors = [
+    'https://overpass-api.de/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+  ];
 
   PlacesService({http.Client? httpClient})
       : _httpClient = httpClient ?? http.Client();
@@ -14,6 +21,40 @@ class PlacesService {
     double longitude, {
     int radiusMeters = 2500,
     int limit = 30,
+  }) async {
+    // 1. Try Overpass mirrors (fastest valid response wins)
+    try {
+      final overpassPlaces = await _fetchFromOverpassMirrors(
+        latitude,
+        longitude,
+        radiusMeters: radiusMeters,
+        limit: limit,
+      );
+      if (overpassPlaces.isNotEmpty) {
+        return overpassPlaces;
+      }
+    } catch (_) {
+      // Fall through to Nominatim + Wikipedia fallback
+    }
+
+    // 2. Fallback: Nominatim bounded search + Wikipedia GeoSearch
+    final fallbackPlaces = await _fetchFromNominatimAndWikipedia(
+      latitude,
+      longitude,
+      limit: limit,
+    );
+    if (fallbackPlaces.isNotEmpty) {
+      return fallbackPlaces;
+    }
+
+    throw Exception('Unable to load nearby places from any provider');
+  }
+
+  Future<List<NearbyPlace>> _fetchFromOverpassMirrors(
+    double latitude,
+    double longitude, {
+    required int radiusMeters,
+    required int limit,
   }) async {
     final query = '''
 [out:json][timeout:12];
@@ -30,8 +71,42 @@ class PlacesService {
 out center 60;
 ''';
 
+    final completer = Completer<List<NearbyPlace>>();
+    var remaining = _overpassMirrors.length;
+
+    for (final mirror in _overpassMirrors) {
+      _queryOverpassMirror(mirror, query, latitude, longitude, limit).then(
+        (places) {
+          if (!completer.isCompleted && places.isNotEmpty) {
+            completer.complete(places);
+          } else {
+            remaining--;
+            if (remaining == 0 && !completer.isCompleted) {
+              completer.complete(const []);
+            }
+          }
+        },
+        onError: (_) {
+          remaining--;
+          if (remaining == 0 && !completer.isCompleted) {
+            completer.complete(const []);
+          }
+        },
+      );
+    }
+
+    return completer.future;
+  }
+
+  Future<List<NearbyPlace>> _queryOverpassMirror(
+    String url,
+    String query,
+    double latitude,
+    double longitude,
+    int limit,
+  ) async {
     final response = await _httpClient.post(
-      Uri.parse('https://overpass-api.de/api/interpreter'),
+      Uri.parse(url),
       headers: const {
         'Content-Type': 'application/x-www-form-urlencoded',
         'User-Agent': 'WhereAmI-FlutterApp/1.0',
@@ -40,11 +115,17 @@ out center 60;
     ).timeout(const Duration(seconds: 15));
 
     if (response.statusCode != 200) {
-      throw Exception('Failed to fetch nearby places (${response.statusCode})');
+      throw Exception('Overpass $url returned ${response.statusCode}');
     }
 
-    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-    final elements = decoded['elements'] as List<dynamic>? ?? const [];
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Invalid Overpass JSON');
+    }
+    final elements = decoded['elements'];
+    if (elements is! List) {
+      throw Exception('Missing elements in Overpass response');
+    }
 
     final seenNames = <String>{};
     final places = <NearbyPlace>[];
@@ -87,6 +168,157 @@ out center 60;
       return places.sublist(0, limit);
     }
     return places;
+  }
+
+  Future<List<NearbyPlace>> _fetchFromNominatimAndWikipedia(
+    double latitude,
+    double longitude, {
+    required int limit,
+  }) async {
+    final seenNames = <String>{};
+    final places = <NearbyPlace>[];
+
+    const queries = <(String, PlaceCategory)>[
+      ('temple', PlaceCategory.temple),
+      ('hospital', PlaceCategory.hospital),
+      ('hotel', PlaceCategory.hotel),
+      ('supermarket', PlaceCategory.shop),
+      ('restaurant', PlaceCategory.restaurant),
+    ];
+
+    final delta = 0.03; // ~3.3 km
+    final viewbox =
+        '${(longitude - delta).toStringAsFixed(4)},${(latitude + delta).toStringAsFixed(4)},${(longitude + delta).toStringAsFixed(4)},${(latitude - delta).toStringAsFixed(4)}';
+
+    final futures = <Future<List<NearbyPlace>>>[
+      for (final (q, cat) in queries)
+        _queryNominatimCategory(q, cat, viewbox, latitude, longitude),
+      _queryWikipediaGeoSearch(latitude, longitude),
+    ];
+
+    final results = await Future.wait(futures);
+    for (final list in results) {
+      for (final place in list) {
+        if (seenNames.add(place.name.toLowerCase())) {
+          places.add(place);
+        }
+      }
+    }
+
+    places.sort((a, b) => a.distanceMeters.compareTo(b.distanceMeters));
+    if (places.length > limit) {
+      return places.sublist(0, limit);
+    }
+    return places;
+  }
+
+  Future<List<NearbyPlace>> _queryNominatimCategory(
+    String query,
+    PlaceCategory category,
+    String viewbox,
+    double originLat,
+    double originLon,
+  ) async {
+    try {
+      final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+        'format': 'jsonv2',
+        'q': query,
+        'viewbox': viewbox,
+        'bounded': '1',
+        'limit': '6',
+      });
+      final response = await _httpClient.get(
+        uri,
+        headers: const {
+          'User-Agent': 'WhereAmI-FlutterApp/1.0',
+          'Accept-Language': 'en',
+        },
+      ).timeout(const Duration(seconds: 8));
+
+      if (response.statusCode != 200) return const [];
+      final decoded = jsonDecode(response.body);
+      if (decoded is! List) return const [];
+
+      final results = <NearbyPlace>[];
+      for (final item in decoded) {
+        if (item is! Map<String, dynamic>) continue;
+        final name = (item['name'] as String?)?.trim() ??
+            (item['display_name'] as String?)?.split(',').first.trim();
+        if (name == null || name.isEmpty) continue;
+        final lat = double.tryParse(item['lat']?.toString() ?? '');
+        final lon = double.tryParse(item['lon']?.toString() ?? '');
+        if (lat == null || lon == null) continue;
+
+        results.add(
+          NearbyPlace(
+            id: 'nom_${item['place_id'] ?? name.hashCode}',
+            name: name,
+            category: category,
+            distanceMeters: _haversineMeters(originLat, originLon, lat, lon),
+            latitude: lat,
+            longitude: lon,
+            subtitle: category.label,
+          ),
+        );
+      }
+      return results;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<NearbyPlace>> _queryWikipediaGeoSearch(
+    double latitude,
+    double longitude,
+  ) async {
+    try {
+      final uri = Uri.https('en.wikipedia.org', '/w/api.php', {
+        'action': 'query',
+        'list': 'geosearch',
+        'gscoord': '$latitude|$longitude',
+        'gsradius': '5000',
+        'gslimit': '10',
+        'format': 'json',
+      });
+      final response = await _httpClient.get(
+        uri,
+        headers: const {'User-Agent': 'WhereAmI-FlutterApp/1.0'},
+      ).timeout(const Duration(seconds: 8));
+
+      if (response.statusCode != 200) return const [];
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) return const [];
+      final query = decoded['query'] as Map<String, dynamic>?;
+      final geosearch = query?['geosearch'] as List<dynamic>? ?? const [];
+
+      final results = <NearbyPlace>[];
+      for (final item in geosearch) {
+        if (item is! Map<String, dynamic>) continue;
+        final title = (item['title'] as String?)?.trim();
+        final lat = (item['lat'] as num?)?.toDouble();
+        final lon = (item['lon'] as num?)?.toDouble();
+        if (title == null || title.isEmpty || lat == null || lon == null) {
+          continue;
+        }
+        final dist = (item['dist'] as num?)?.toDouble() ??
+            _haversineMeters(latitude, longitude, lat, lon);
+
+        results.add(
+          NearbyPlace(
+            id: 'wiki_${item['pageid'] ?? title.hashCode}',
+            name: title,
+            category: PlaceCategory.tourist,
+            distanceMeters: dist,
+            latitude: lat,
+            longitude: lon,
+            subtitle: 'Landmark / Point of Interest',
+          ),
+        );
+      }
+      return results;
+    } catch (_) {
+      return const [];
+    }
   }
 
   PlaceCategory _categorize(Map<String, dynamic> tags) {
