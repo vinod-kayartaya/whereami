@@ -821,68 +821,77 @@ class _HomeScreenState extends State<HomeScreen>
       padding: const EdgeInsets.only(bottom: 10),
       child: Card(
         clipBehavior: Clip.antiAlias,
-        child: ListTile(
+        child: InkWell(
           onTap: () => _openDirections(place),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 6,
-          ),
-          leading: Container(
-            width: 44,
-            height: 44,
-            decoration: const BoxDecoration(
-              color: AppColors.mintTint,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              place.category.icon,
-              color: AppColors.emeraldGreen,
-              size: 22,
-            ),
-          ),
-          title: Text(
-            place.name,
-            style: const TextStyle(
-              fontWeight: FontWeight.w600,
-              color: AppColors.textDark,
-            ),
-          ),
-          subtitle: Text(
-            place.subtitle ?? place.category.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: AppColors.textMuted,
-              fontSize: 13,
-            ),
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: AppColors.softMint,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.borderGreen),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: const BoxDecoration(
+                        color: AppColors.mintTint,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        place.category.icon,
+                        color: AppColors.emeraldGreen,
+                        size: 20,
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.softMint,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.borderGreen),
+                      ),
+                      child: Text(
+                        place.formattedDistance,
+                        style: const TextStyle(
+                          color: AppColors.forestGreen,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Icon(
+                      Icons.directions_rounded,
+                      color: AppColors.emeraldGreen,
+                      size: 22,
+                    ),
+                  ],
                 ),
-                child: Text(
-                  place.formattedDistance,
+                const SizedBox(height: 10),
+                Text(
+                  place.name,
                   style: const TextStyle(
-                    color: AppColors.forestGreen,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textDark,
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(
-                Icons.directions_rounded,
-                color: AppColors.emeraldGreen,
-                size: 22,
-              ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  place.subtitle ?? place.category.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

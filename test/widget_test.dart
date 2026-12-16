@@ -137,6 +137,11 @@ void main() {
     expect(directedPlace?.id, 'p2');
 
     // Category filter chip works
+    await tester.scrollUntilVisible(
+      find.text('Temple & Worship'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Temple & Worship'));
     await tester.pumpAndSettle();
     expect(find.text('Sri Someshwara Temple'), findsOneWidget);
