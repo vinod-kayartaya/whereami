@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:geocoding/geocoding.dart' as native_geocoding;
 import 'package:geolocator/geolocator.dart';
@@ -8,12 +9,16 @@ class LocationResult {
   final double longitude;
   final String localityName;
   final String fullAddress;
+  final String? venueName;
+  final String? venueType;
 
   const LocationResult({
     required this.latitude,
     required this.longitude,
     required this.localityName,
     required this.fullAddress,
+    this.venueName,
+    this.venueType,
   });
 }
 
@@ -27,8 +32,20 @@ class LocationFailure implements Exception {
   String toString() => message;
 }
 
+class _VenueInfo {
+  final String name;
+  final String type;
+
+  const _VenueInfo(this.name, this.type);
+}
+
 class LocationService {
   final http.Client _httpClient;
+
+  static const List<String> _overpassMirrors = [
+    'https://overpass-api.de/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  ];
 
   LocationService({http.Client? httpClient})
       : _httpClient = httpClient ?? http.Client();
@@ -73,13 +90,16 @@ class LocationService {
     double latitude,
     double longitude,
   ) async {
-    // Primary: OpenStreetMap Nominatim for accurate village/area/locality matching
+    // Run fast Overpass is_in check in parallel with Nominatim zoom=18
+    final venueFuture = _detectContainingVenue(latitude, longitude);
+
+    // Primary: OpenStreetMap Nominatim at zoom=18 for locality + building/campus/park
     try {
       final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
         'format': 'jsonv2',
         'lat': latitude.toStringAsFixed(6),
         'lon': longitude.toStringAsFixed(6),
-        'zoom': '16',
+        'zoom': '18',
         'addressdetails': '1',
       });
 
@@ -100,18 +120,26 @@ class LocationService {
             '';
         final displayName = (data['display_name'] as String?)?.trim() ?? '';
 
+        final overpassVenue = await venueFuture;
+        final nominatimVenue = _pickNominatimVenue(data, address, locality);
+        final venue = overpassVenue ?? nominatimVenue;
+
         if (locality.isNotEmpty) {
           return LocationResult(
             latitude: latitude,
             longitude: longitude,
             localityName: locality,
             fullAddress: displayName.isNotEmpty ? displayName : locality,
+            venueName: venue?.name,
+            venueType: venue?.type,
           );
         }
       }
     } catch (_) {
       // Fall through to native geocoder
     }
+
+    final fallbackVenue = await venueFuture;
 
     // Secondary: Native platform geocoder (Android/iOS)
     try {
@@ -148,6 +176,8 @@ class LocationService {
           longitude: longitude,
           localityName: locality,
           fullAddress: parts.isNotEmpty ? parts.join(', ') : locality,
+          venueName: fallbackVenue?.name,
+          venueType: fallbackVenue?.type,
         );
       }
     } catch (_) {
@@ -161,7 +191,169 @@ class LocationService {
       longitude: longitude,
       localityName: 'Current Location',
       fullAddress: 'GPS Coordinates: $coords',
+      venueName: fallbackVenue?.name,
+      venueType: fallbackVenue?.type,
     );
+  }
+
+  Future<_VenueInfo?> _detectContainingVenue(
+    double latitude,
+    double longitude,
+  ) async {
+    final query = '[out:json][timeout:4];is_in($latitude,$longitude);out tags;';
+
+    final completer = Completer<_VenueInfo?>();
+    var remaining = _overpassMirrors.length;
+
+    for (final mirror in _overpassMirrors) {
+      _queryVenueMirror(mirror, query).then(
+        (venue) {
+          if (!completer.isCompleted && venue != null) {
+            completer.complete(venue);
+          } else {
+            remaining--;
+            if (remaining == 0 && !completer.isCompleted) {
+              completer.complete(null);
+            }
+          }
+        },
+        onError: (_) {
+          remaining--;
+          if (remaining == 0 && !completer.isCompleted) {
+            completer.complete(null);
+          }
+        },
+      );
+    }
+
+    return completer.future.timeout(
+      const Duration(seconds: 4),
+      onTimeout: () => null,
+    );
+  }
+
+  Future<_VenueInfo?> _queryVenueMirror(String url, String query) async {
+    final response = await _httpClient.post(
+      Uri.parse(url),
+      headers: const {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': 'WhereAmI-FlutterApp/1.0',
+      },
+      body: {'data': query},
+    ).timeout(const Duration(seconds: 4));
+
+    if (response.statusCode != 200) return null;
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) return null;
+    final elements = decoded['elements'];
+    if (elements is! List) return null;
+
+    _VenueInfo? best;
+    var bestScore = -1;
+
+    for (final raw in elements) {
+      if (raw is! Map<String, dynamic>) continue;
+      final tags = raw['tags'] as Map<String, dynamic>? ?? const {};
+      final name = (tags['name'] as String?)?.trim();
+      if (name == null || name.isEmpty) continue;
+
+      final candidate = _scoreOverpassVenue(tags, name);
+      if (candidate != null && candidate.$2 > bestScore) {
+        best = candidate.$1;
+        bestScore = candidate.$2;
+      }
+    }
+    return best;
+  }
+
+  (_VenueInfo, int)? _scoreOverpassVenue(
+    Map<String, dynamic> tags,
+    String name,
+  ) {
+    final shop = tags['shop'] as String?;
+    final leisure = tags['leisure'] as String?;
+    final office = tags['office'] as String?;
+    final building = tags['building'] as String?;
+    final amenity = tags['amenity'] as String?;
+    final tourism = tags['tourism'] as String?;
+    final landuse = tags['landuse'] as String?;
+
+    if (shop == 'mall' || shop == 'department_store') {
+      return (_VenueInfo(name, 'Mall'), 100);
+    }
+    if (leisure == 'park' || leisure == 'garden' || leisure == 'nature_reserve') {
+      return (_VenueInfo(name, 'Park'), 95);
+    }
+    if (office != null && office.isNotEmpty) {
+      return (_VenueInfo(name, 'Office'), 90);
+    }
+    if (tourism != null && tourism.isNotEmpty) {
+      return (_VenueInfo(name, 'Attraction'), 85);
+    }
+    if (amenity != null && amenity.isNotEmpty) {
+      return (_VenueInfo(name, 'Venue'), 80);
+    }
+    if (building != null && building.isNotEmpty) {
+      return (_VenueInfo(name, 'Building'), 75);
+    }
+    if (landuse == 'commercial' ||
+        landuse == 'retail' ||
+        landuse == 'industrial') {
+      return (_VenueInfo(name, 'Campus'), 60);
+    }
+    return null;
+  }
+
+  _VenueInfo? _pickNominatimVenue(
+    Map<String, dynamic> data,
+    Map<String, dynamic> address,
+    String locality,
+  ) {
+    const addressVenueKeys = <(String, String)>[
+      ('mall', 'Mall'),
+      ('shop', 'Shop'),
+      ('office', 'Office'),
+      ('building', 'Building'),
+      ('leisure', 'Park'),
+      ('park', 'Park'),
+      ('amenity', 'Venue'),
+      ('tourism', 'Attraction'),
+      ('commercial', 'Office / Campus'),
+      ('retail', 'Shopping Area'),
+      ('industrial', 'Campus'),
+    ];
+
+    for (final (key, type) in addressVenueKeys) {
+      final value = address[key];
+      if (value is String &&
+          value.trim().isNotEmpty &&
+          value.trim().toLowerCase() != locality.toLowerCase()) {
+        return _VenueInfo(value.trim(), type);
+      }
+    }
+
+    final name = (data['name'] as String?)?.trim();
+    final category = (data['category'] as String?)?.trim();
+    final type = (data['type'] as String?)?.trim();
+    if (name != null &&
+        name.isNotEmpty &&
+        name.toLowerCase() != locality.toLowerCase()) {
+      if (category == 'shop' || type == 'mall') {
+        return _VenueInfo(name, 'Mall');
+      }
+      if (category == 'leisure' || type == 'park') {
+        return _VenueInfo(name, 'Park');
+      }
+      if (category == 'office') {
+        return _VenueInfo(name, 'Office');
+      }
+      if (category == 'building' ||
+          category == 'amenity' ||
+          category == 'tourism') {
+        return _VenueInfo(name, 'Building');
+      }
+    }
+    return null;
   }
 
   String? _pickClosestLocality(Map<String, dynamic> address) {

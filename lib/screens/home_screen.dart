@@ -123,6 +123,8 @@ class _HomeScreenState extends State<HomeScreen>
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         localityName: location.localityName,
         fullAddress: location.fullAddress,
+        venueName: location.venueName,
+        venueType: location.venueType,
         latitude: location.latitude,
         longitude: location.longitude,
         timestamp: DateTime.now(),
@@ -173,6 +175,8 @@ class _HomeScreenState extends State<HomeScreen>
           longitude: selected.longitude,
           localityName: selected.localityName,
           fullAddress: selected.fullAddress,
+          venueName: selected.venueName,
+          venueType: selected.venueType,
         );
         _places = selected.places;
         _viewingTimestamp = selected.timestamp;
@@ -745,8 +749,42 @@ class _HomeScreenState extends State<HomeScreen>
               height: 1.15,
             ),
           ),
+          if (location.venueName != null &&
+              location.venueName!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
+                color: AppColors.white.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _venueIcon(location.venueType),
+                    color: AppColors.white,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Text(
+                      location.venueType != null
+                          ? 'Inside ${location.venueName!} (${location.venueType!})'
+                          : 'Inside ${location.venueName!}',
+                      style: const TextStyle(
+                        color: AppColors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (location.fullAddress.isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               location.fullAddress,
               style: const TextStyle(
@@ -759,6 +797,23 @@ class _HomeScreenState extends State<HomeScreen>
         ],
       ),
     );
+  }
+
+  IconData _venueIcon(String? venueType) {
+    switch (venueType) {
+      case 'Mall':
+      case 'Shop':
+      case 'Shopping Area':
+        return Icons.local_mall_rounded;
+      case 'Park':
+        return Icons.park_rounded;
+      case 'Office':
+      case 'Office / Campus':
+      case 'Campus':
+        return Icons.business_rounded;
+      default:
+        return Icons.apartment_rounded;
+    }
   }
 
   Future<void> _openDirections(NearbyPlace place) async {

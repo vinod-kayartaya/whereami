@@ -44,6 +44,8 @@ void main() {
     longitude: 77.5946,
     localityName: 'Indiranagar',
     fullAddress: 'Indiranagar, Bengaluru, Karnataka, India',
+    venueName: 'Emerald Tech Park',
+    venueType: 'Office / Campus',
   );
 
   const samplePlaces = [
@@ -115,7 +117,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Indiranagar'), findsOneWidget);
+    expect(
+      find.text('Inside Emerald Tech Park (Office / Campus)'),
+      findsOneWidget,
+    );
     expect(find.text('Sri Someshwara Temple'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Apollo Medical Shop'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Apollo Medical Shop'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Green Valley Hospital'),
