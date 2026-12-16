@@ -90,6 +90,7 @@ void main() {
   testWidgets('Shows big Where Am I? button initially and moves to top-right after tap',
       (WidgetTester tester) async {
     NearbyPlace? directedPlace;
+    String? sharedText;
 
     await tester.pumpWidget(
       WhereAmIApp(
@@ -99,6 +100,9 @@ void main() {
           historyService: HistoryService(),
           onOpenPlaceDirections: (place) async {
             directedPlace = place;
+          },
+          onShareLocation: (text) async {
+            sharedText = text;
           },
         ),
       ),
@@ -118,9 +122,16 @@ void main() {
 
     expect(find.text('Indiranagar'), findsOneWidget);
     expect(
-      find.text('Inside Emerald Tech Park (Office / Campus)'),
+      find.text('Mostly you are inside Emerald Tech Park'),
       findsOneWidget,
     );
+
+    await tester.tap(find.byKey(const Key('share_location_button')));
+    await tester.pumpAndSettle();
+    expect(sharedText, contains("Hey! I'm currently around Indiranagar"));
+    expect(sharedText, contains('mostly inside Emerald Tech Park'));
+    expect(sharedText, contains('12.971600, 77.594600'));
+    expect(sharedText, contains('https://maps.google.com/?q=12.9716,77.5946'));
     expect(find.text('Sri Someshwara Temple'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Apollo Medical Shop'),

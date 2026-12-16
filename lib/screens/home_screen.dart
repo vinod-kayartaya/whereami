@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/nearby_place.dart';
 import '../models/search_history_entry.dart';
@@ -13,6 +14,7 @@ class HomeScreen extends StatefulWidget {
   final PlacesService? placesService;
   final HistoryService? historyService;
   final Future<void> Function(NearbyPlace place)? onOpenPlaceDirections;
+  final Future<void> Function(String text)? onShareLocation;
 
   const HomeScreen({
     super.key,
@@ -20,6 +22,7 @@ class HomeScreen extends StatefulWidget {
     this.placesService,
     this.historyService,
     this.onOpenPlaceDirections,
+    this.onShareLocation,
   });
 
   @override
@@ -530,6 +533,8 @@ class _HomeScreenState extends State<HomeScreen>
         padding: const EdgeInsets.fromLTRB(16, 128, 16, 28),
         children: [
           _buildLocationCard(location),
+          const SizedBox(height: 12),
+          _buildShareButton(location),
           const SizedBox(height: 20),
           Row(
             children: [
@@ -769,9 +774,7 @@ class _HomeScreenState extends State<HomeScreen>
                   const SizedBox(width: 7),
                   Flexible(
                     child: Text(
-                      location.venueType != null
-                          ? 'Inside ${location.venueName!} (${location.venueType!})'
-                          : 'Inside ${location.venueName!}',
+                      'Mostly you are inside ${location.venueName!}',
                       style: const TextStyle(
                         color: AppColors.white,
                         fontSize: 13.5,
@@ -797,6 +800,64 @@ class _HomeScreenState extends State<HomeScreen>
         ],
       ),
     );
+  }
+
+  Widget _buildShareButton(LocationResult location) {
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        key: const Key('share_location_button'),
+        onPressed: () => _shareCurrentLocation(location),
+        style: OutlinedButton.styleFrom(
+          backgroundColor: AppColors.white,
+          foregroundColor: AppColors.forestGreen,
+          side: const BorderSide(color: AppColors.borderGreen, width: 1.2),
+          padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+        icon: const Icon(Icons.share_rounded, size: 20),
+        label: const Text(
+          'Share My Location',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _shareCurrentLocation(LocationResult location) async {
+    final message = _buildShareMessage(location);
+    if (widget.onShareLocation != null) {
+      await widget.onShareLocation!(message);
+      return;
+    }
+    await SharePlus.instance.share(ShareParams(text: message));
+  }
+
+  String _buildShareMessage(LocationResult location) {
+    final buffer = StringBuffer();
+    if (location.venueName != null && location.venueName!.isNotEmpty) {
+      buffer.writeln(
+        "Hey! I'm currently around ${location.localityName} (mostly inside ${location.venueName!}).",
+      );
+    } else {
+      buffer.writeln("Hey! I'm currently around ${location.localityName}.");
+    }
+    if (location.fullAddress.isNotEmpty) {
+      buffer.writeln();
+      buffer.writeln('Address: ${location.fullAddress}');
+    }
+    final coords =
+        '${location.latitude.toStringAsFixed(6)}, ${location.longitude.toStringAsFixed(6)}';
+    buffer.writeln('GPS: $coords');
+    buffer.write(
+      'Google Maps: https://maps.google.com/?q=${location.latitude},${location.longitude}',
+    );
+    return buffer.toString();
   }
 
   IconData _venueIcon(String? venueType) {
