@@ -90,8 +90,9 @@ class LocationService {
     double latitude,
     double longitude,
   ) async {
-    // Run fast Overpass is_in check in parallel with Nominatim zoom=18
+    // Run fast Overpass is_in check, Nominatim zoom=18, and native geocoder in parallel
     final venueFuture = _detectContainingVenue(latitude, longitude);
+    final nativeFuture = _resolveNativePlacemark(latitude, longitude);
 
     // Primary: OpenStreetMap Nominatim at zoom=18 for locality + building/campus/park
     try {
@@ -115,14 +116,19 @@ class LocationService {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final address = data['address'] as Map<String, dynamic>? ?? const {};
 
-        final locality = _pickClosestLocality(address) ??
+        final nominatimLocality = _pickClosestLocality(address) ??
             (data['name'] as String?)?.trim() ??
             '';
         final displayName = (data['display_name'] as String?)?.trim() ?? '';
 
+        final nativePlace = await nativeFuture;
         final overpassVenue = await venueFuture;
-        final nominatimVenue = _pickNominatimVenue(data, address, locality);
+        final nominatimVenue =
+            _pickNominatimVenue(data, address, nominatimLocality);
         final venue = overpassVenue ?? nominatimVenue;
+
+        final nativeSubLocality = _cleanSubLocality(nativePlace?.subLocality);
+        final locality = nativeSubLocality ?? nominatimLocality;
 
         if (locality.isNotEmpty) {
           return LocationResult(
@@ -140,48 +146,42 @@ class LocationService {
     }
 
     final fallbackVenue = await venueFuture;
+    final place = await nativeFuture;
 
     // Secondary: Native platform geocoder (Android/iOS)
-    try {
-      final placemarks = await native_geocoding.Geocoding()
-          .placemarkFromCoordinates(latitude, longitude);
-      if (placemarks.isNotEmpty) {
-        final place = placemarks.first;
-        final candidates = [
-          place.subLocality,
-          place.locality,
-          place.subAdministrativeArea,
-          place.administrativeArea,
-          place.name,
-        ];
-        final locality = candidates
-            .whereType<String>()
-            .map((e) => e.trim())
-            .firstWhere((e) => e.isNotEmpty, orElse: () => 'Current Location');
+    if (place != null) {
+      final candidates = [
+        _cleanSubLocality(place.subLocality),
+        place.locality,
+        place.subAdministrativeArea,
+        place.administrativeArea,
+        place.name,
+      ];
+      final locality = candidates
+          .whereType<String>()
+          .map((e) => e.trim())
+          .firstWhere((e) => e.isNotEmpty, orElse: () => 'Current Location');
 
-        final parts = [
-          place.subLocality,
-          place.locality,
-          place.administrativeArea,
-          place.country,
-        ]
-            .whereType<String>()
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toSet()
-            .toList();
+      final parts = [
+        place.subLocality,
+        place.locality,
+        place.administrativeArea,
+        place.country,
+      ]
+          .whereType<String>()
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toSet()
+          .toList();
 
-        return LocationResult(
-          latitude: latitude,
-          longitude: longitude,
-          localityName: locality,
-          fullAddress: parts.isNotEmpty ? parts.join(', ') : locality,
-          venueName: fallbackVenue?.name,
-          venueType: fallbackVenue?.type,
-        );
-      }
-    } catch (_) {
-      // Fall through to coordinate fallback
+      return LocationResult(
+        latitude: latitude,
+        longitude: longitude,
+        localityName: locality,
+        fullAddress: parts.isNotEmpty ? parts.join(', ') : locality,
+        venueName: fallbackVenue?.name,
+        venueType: fallbackVenue?.type,
+      );
     }
 
     final coords =
@@ -194,6 +194,30 @@ class LocationService {
       venueName: fallbackVenue?.name,
       venueType: fallbackVenue?.type,
     );
+  }
+
+  Future<native_geocoding.Placemark?> _resolveNativePlacemark(
+    double latitude,
+    double longitude,
+  ) async {
+    try {
+      final placemarks = await native_geocoding.Geocoding()
+          .placemarkFromCoordinates(latitude, longitude);
+      return placemarks.isNotEmpty ? placemarks.first : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String? _cleanSubLocality(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    // Ignore Google Plus Codes (e.g. "VXJW+62") or pure numbers
+    if (trimmed.contains('+') || RegExp(r'^\d+$').hasMatch(trimmed)) {
+      return null;
+    }
+    return trimmed;
   }
 
   Future<_VenueInfo?> _detectContainingVenue(
@@ -359,8 +383,8 @@ class LocationService {
   String? _pickClosestLocality(Map<String, dynamic> address) {
     const keys = [
       'neighbourhood',
-      'suburb',
       'quarter',
+      'suburb',
       'village',
       'hamlet',
       'town',
