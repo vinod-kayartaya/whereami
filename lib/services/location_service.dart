@@ -41,14 +41,19 @@ class _VenueInfo {
 
 class LocationService {
   final http.Client _httpClient;
+  final String googleMapsApiKey;
 
   static const List<String> _overpassMirrors = [
     'https://overpass-api.de/api/interpreter',
     'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   ];
 
-  LocationService({http.Client? httpClient})
-      : _httpClient = httpClient ?? http.Client();
+  LocationService({
+    http.Client? httpClient,
+    String? googleMapsApiKey,
+  })  : _httpClient = httpClient ?? http.Client(),
+        googleMapsApiKey = googleMapsApiKey ??
+            const String.fromEnvironment('GOOGLE_MAPS_API_KEY');
 
   Future<LocationResult> detectCurrentLocation() async {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -90,6 +95,18 @@ class LocationService {
     double latitude,
     double longitude,
   ) async {
+    // 0. If Google Maps API key is configured, use Google Geocoding + Places (New)
+    if (googleMapsApiKey.isNotEmpty) {
+      try {
+        final googleResult = await _resolveWithGoogleMaps(latitude, longitude);
+        if (googleResult != null) {
+          return googleResult;
+        }
+      } catch (_) {
+        // Fall through to OpenStreetMap / native geocoder
+      }
+    }
+
     // Run fast Overpass is_in check, Nominatim zoom=18, and native geocoder in parallel
     final venueFuture = _detectContainingVenue(latitude, longitude);
     final nativeFuture = _resolveNativePlacemark(latitude, longitude);
@@ -194,6 +211,172 @@ class LocationService {
       venueName: fallbackVenue?.name,
       venueType: fallbackVenue?.type,
     );
+  }
+
+  Future<LocationResult?> _resolveWithGoogleMaps(
+    double latitude,
+    double longitude,
+  ) async {
+    final geocodeFuture = _queryGoogleGeocode(latitude, longitude);
+    final venueFuture = _queryGoogleContainingVenue(latitude, longitude);
+
+    final geocode = await geocodeFuture;
+    final venue = await venueFuture;
+
+    if (geocode == null) return null;
+
+    return LocationResult(
+      latitude: latitude,
+      longitude: longitude,
+      localityName: geocode.$1,
+      fullAddress: geocode.$2,
+      venueName: venue?.name ?? geocode.$3?.name,
+      venueType: venue?.type ?? geocode.$3?.type,
+    );
+  }
+
+  Future<(String, String, _VenueInfo?)?> _queryGoogleGeocode(
+    double latitude,
+    double longitude,
+  ) async {
+    final uri = Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
+      'latlng': '$latitude,$longitude',
+      'key': googleMapsApiKey,
+    });
+
+    final response =
+        await _httpClient.get(uri).timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) return null;
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    if (data['status'] != 'OK') return null;
+
+    final results = data['results'] as List<dynamic>? ?? const [];
+    if (results.isEmpty) return null;
+
+    final first = results.first as Map<String, dynamic>;
+    final formattedAddress =
+        (first['formatted_address'] as String?)?.trim() ?? '';
+    final components =
+        (first['address_components'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+
+    const priorityTypes = [
+      'sublocality_level_2',
+      'sublocality_level_1',
+      'sublocality',
+      'neighborhood',
+      'locality',
+      'administrative_area_level_2',
+      'administrative_area_level_1',
+    ];
+
+    String? locality;
+    for (final targetType in priorityTypes) {
+      for (final comp in components) {
+        final types = (comp['types'] as List<dynamic>? ?? const [])
+            .whereType<String>()
+            .toSet();
+        if (types.contains(targetType)) {
+          final name = (comp['long_name'] as String?)?.trim();
+          if (name != null &&
+              name.isNotEmpty &&
+              !name.contains('+') &&
+              !RegExp(r'^\d+$').hasMatch(name)) {
+            locality = name;
+            break;
+          }
+        }
+      }
+      if (locality != null) break;
+    }
+
+    _VenueInfo? premiseVenue;
+    for (final comp in components) {
+      final types = (comp['types'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .toSet();
+      if (types.contains('premise') || types.contains('point_of_interest')) {
+        final name = (comp['long_name'] as String?)?.trim();
+        if (name != null &&
+            name.isNotEmpty &&
+            name != locality &&
+            !name.contains('+')) {
+          premiseVenue = _VenueInfo(name, 'Building');
+          break;
+        }
+      }
+    }
+
+    final resolvedLocality = locality ?? 'Current Location';
+    return (
+      resolvedLocality,
+      formattedAddress.isNotEmpty ? formattedAddress : resolvedLocality,
+      premiseVenue,
+    );
+  }
+
+  Future<_VenueInfo?> _queryGoogleContainingVenue(
+    double latitude,
+    double longitude,
+  ) async {
+    try {
+      final response = await _httpClient
+          .post(
+            Uri.parse('https://places.googleapis.com/v1/places:searchNearby'),
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': googleMapsApiKey,
+              'X-Goog-FieldMask':
+                  'places.displayName,places.primaryType,places.types',
+            },
+            body: jsonEncode({
+              'maxResultCount': 3,
+              'rankPreference': 'DISTANCE',
+              'locationRestriction': {
+                'circle': {
+                  'center': {'latitude': latitude, 'longitude': longitude},
+                  'radius': 75.0,
+                },
+              },
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+
+      if (response.statusCode != 200) return null;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final places = data['places'] as List<dynamic>? ?? const [];
+      if (places.isEmpty) return null;
+
+      for (final raw in places) {
+        if (raw is! Map<String, dynamic>) continue;
+        final displayName = raw['displayName'] as Map<String, dynamic>?;
+        final name = (displayName?['text'] as String?)?.trim();
+        if (name == null || name.isEmpty) continue;
+
+        final primaryType = (raw['primaryType'] as String?) ?? '';
+        final types = (raw['types'] as List<dynamic>? ?? const [])
+            .whereType<String>()
+            .toSet();
+
+        if (primaryType == 'shopping_mall' || types.contains('shopping_mall')) {
+          return _VenueInfo(name, 'Mall');
+        }
+        if (primaryType == 'park' || types.contains('park')) {
+          return _VenueInfo(name, 'Park');
+        }
+        if (primaryType == 'corporate_office' ||
+            types.contains('corporate_office') ||
+            primaryType == 'university') {
+          return _VenueInfo(name, 'Office');
+        }
+        return _VenueInfo(name, 'Building');
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<native_geocoding.Placemark?> _resolveNativePlacemark(

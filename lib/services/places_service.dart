@@ -6,6 +6,7 @@ import '../models/nearby_place.dart';
 
 class PlacesService {
   final http.Client _httpClient;
+  final String googleMapsApiKey;
 
   static const List<String> _overpassMirrors = [
     'https://overpass-api.de/api/interpreter',
@@ -13,8 +14,12 @@ class PlacesService {
     'https://overpass.private.coffee/api/interpreter',
   ];
 
-  PlacesService({http.Client? httpClient})
-      : _httpClient = httpClient ?? http.Client();
+  PlacesService({
+    http.Client? httpClient,
+    String? googleMapsApiKey,
+  })  : _httpClient = httpClient ?? http.Client(),
+        googleMapsApiKey = googleMapsApiKey ??
+            const String.fromEnvironment('GOOGLE_MAPS_API_KEY');
 
   Future<List<NearbyPlace>> fetchNearbyPlaces(
     double latitude,
@@ -22,6 +27,23 @@ class PlacesService {
     int radiusMeters = 2500,
     int limit = 30,
   }) async {
+    // 0. If Google Maps API key is configured, use Google Places API (New)
+    if (googleMapsApiKey.isNotEmpty) {
+      try {
+        final googlePlaces = await _fetchFromGooglePlaces(
+          latitude,
+          longitude,
+          radiusMeters: radiusMeters,
+          limit: limit,
+        );
+        if (googlePlaces.isNotEmpty) {
+          return googlePlaces;
+        }
+      } catch (_) {
+        // Fall through to Overpass / Nominatim / Wikipedia
+      }
+    }
+
     // 1. Try Overpass mirrors (fastest valid response wins)
     try {
       final overpassPlaces = await _fetchFromOverpassMirrors(
@@ -400,6 +422,156 @@ out center 60;
             math.sin(dLon / 2);
     final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
     return earthRadius * c;
+  }
+
+  Future<List<NearbyPlace>> _fetchFromGooglePlaces(
+    double latitude,
+    double longitude, {
+    required int radiusMeters,
+    required int limit,
+  }) async {
+    final response = await _httpClient
+        .post(
+          Uri.parse('https://places.googleapis.com/v1/places:searchNearby'),
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': googleMapsApiKey,
+            'X-Goog-FieldMask':
+                'places.id,places.displayName,places.primaryType,places.types,places.shortFormattedAddress,places.location',
+          },
+          body: jsonEncode({
+            'includedTypes': [
+              'hindu_temple',
+              'place_of_worship',
+              'church',
+              'mosque',
+              'pharmacy',
+              'drugstore',
+              'hospital',
+              'doctor',
+              'hotel',
+              'lodging',
+              'resort_hotel',
+              'tourist_attraction',
+              'park',
+              'museum',
+              'historical_landmark',
+              'shopping_mall',
+              'supermarket',
+              'department_store',
+              'convenience_store',
+              'restaurant',
+              'cafe',
+            ],
+            'maxResultCount': limit.clamp(1, 20),
+            'rankPreference': 'DISTANCE',
+            'locationRestriction': {
+              'circle': {
+                'center': {'latitude': latitude, 'longitude': longitude},
+                'radius': radiusMeters.toDouble(),
+              },
+            },
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+
+    if (response.statusCode != 200) {
+      throw Exception('Google Places API returned ${response.statusCode}');
+    }
+
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    final rawPlaces = decoded['places'] as List<dynamic>? ?? const [];
+
+    final seenNames = <String>{};
+    final places = <NearbyPlace>[];
+
+    for (final raw in rawPlaces) {
+      if (raw is! Map<String, dynamic>) continue;
+      final displayName = raw['displayName'] as Map<String, dynamic>?;
+      final name = (displayName?['text'] as String?)?.trim();
+      if (name == null || name.isEmpty) continue;
+      if (!seenNames.add(name.toLowerCase())) continue;
+
+      final loc = raw['location'] as Map<String, dynamic>?;
+      final lat = (loc?['latitude'] as num?)?.toDouble();
+      final lon = (loc?['longitude'] as num?)?.toDouble();
+      if (lat == null || lon == null) continue;
+
+      final primaryType = (raw['primaryType'] as String?) ?? '';
+      final types = (raw['types'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .toSet();
+      final category = _categorizeGooglePlace(primaryType, types);
+      final distance = _haversineMeters(latitude, longitude, lat, lon);
+      final shortAddress =
+          (raw['shortFormattedAddress'] as String?)?.trim();
+
+      places.add(
+        NearbyPlace(
+          id: 'g_${raw['id'] ?? name.hashCode}',
+          name: name,
+          category: category,
+          distanceMeters: distance,
+          latitude: lat,
+          longitude: lon,
+          subtitle: (shortAddress != null && shortAddress.isNotEmpty)
+              ? shortAddress
+              : category.label,
+        ),
+      );
+    }
+
+    places.sort((a, b) => a.distanceMeters.compareTo(b.distanceMeters));
+    return places;
+  }
+
+  PlaceCategory _categorizeGooglePlace(
+    String primaryType,
+    Set<String> types,
+  ) {
+    if (primaryType == 'hindu_temple' ||
+        primaryType == 'place_of_worship' ||
+        primaryType == 'church' ||
+        primaryType == 'mosque' ||
+        types.contains('place_of_worship')) {
+      return PlaceCategory.temple;
+    }
+    if (primaryType == 'pharmacy' ||
+        primaryType == 'drugstore' ||
+        types.contains('pharmacy')) {
+      return PlaceCategory.medical;
+    }
+    if (primaryType == 'hospital' ||
+        primaryType == 'doctor' ||
+        types.contains('hospital')) {
+      return PlaceCategory.hospital;
+    }
+    if (primaryType == 'hotel' ||
+        primaryType == 'lodging' ||
+        primaryType == 'resort_hotel' ||
+        types.contains('lodging')) {
+      return PlaceCategory.hotel;
+    }
+    if (primaryType == 'tourist_attraction' ||
+        primaryType == 'park' ||
+        primaryType == 'museum' ||
+        primaryType == 'historical_landmark' ||
+        types.contains('tourist_attraction')) {
+      return PlaceCategory.tourist;
+    }
+    if (primaryType == 'shopping_mall' ||
+        primaryType == 'supermarket' ||
+        primaryType == 'department_store' ||
+        primaryType == 'convenience_store' ||
+        types.contains('shopping_mall')) {
+      return PlaceCategory.shop;
+    }
+    if (primaryType == 'restaurant' ||
+        primaryType == 'cafe' ||
+        types.contains('restaurant')) {
+      return PlaceCategory.restaurant;
+    }
+    return PlaceCategory.other;
   }
 
   double _toRadians(double deg) => deg * (math.pi / 180.0);
