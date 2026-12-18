@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/nearby_place.dart';
@@ -50,6 +51,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
+  String _appVersion = '1.1.0';
 
   @override
   void initState() {
@@ -64,6 +66,21 @@ class _HomeScreenState extends State<HomeScreen>
     )..repeat();
 
     _refreshHistoryCount();
+    _loadAppVersion();
+  }
+
+  Future<void> _loadAppVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      if (info.version.isNotEmpty) {
+        setState(() {
+          _appVersion = info.version;
+        });
+      }
+    } catch (_) {
+      // Keep fallback version in tests/unsupported platforms
+    }
   }
 
   @override
@@ -1000,10 +1017,10 @@ class _HomeScreenState extends State<HomeScreen>
                 colors: [AppColors.forestGreen, AppColors.emeraldGreen],
               ),
             ),
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                CircleAvatar(
+                const CircleAvatar(
                   radius: 28,
                   backgroundColor: AppColors.white,
                   child: Icon(
@@ -1012,8 +1029,8 @@ class _HomeScreenState extends State<HomeScreen>
                     size: 30,
                   ),
                 ),
-                SizedBox(height: 14),
-                Text(
+                const SizedBox(height: 14),
+                const Text(
                   'Where Am I?',
                   style: TextStyle(
                     color: AppColors.white,
@@ -1021,8 +1038,17 @@ class _HomeScreenState extends State<HomeScreen>
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Text(
+                  'Version $_appVersion',
+                  style: const TextStyle(
+                    color: AppColors.mintTint,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
                   'Private • No account required',
                   style: TextStyle(
                     color: AppColors.mintTint,
