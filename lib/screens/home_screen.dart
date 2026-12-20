@@ -16,6 +16,7 @@ class HomeScreen extends StatefulWidget {
   final HistoryService? historyService;
   final Future<void> Function(NearbyPlace place)? onOpenPlaceDirections;
   final Future<void> Function(String text)? onShareLocation;
+  final Future<void> Function(LocationResult location)? onSuggestMapEdit;
 
   const HomeScreen({
     super.key,
@@ -24,6 +25,7 @@ class HomeScreen extends StatefulWidget {
     this.historyService,
     this.onOpenPlaceDirections,
     this.onShareLocation,
+    this.onSuggestMapEdit,
   });
 
   @override
@@ -51,7 +53,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
-  String _appVersion = '1.1.0';
+  String _appVersion = '1.2.0';
 
   @override
   void initState() {
@@ -814,9 +816,65 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
           ],
+          const SizedBox(height: 12),
+          InkWell(
+            key: const Key('suggest_map_edit_button'),
+            onTap: () => _openMapForEdit(location),
+            borderRadius: BorderRadius.circular(8),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.edit_location_alt_outlined,
+                    color: AppColors.mintTint,
+                    size: 15,
+                  ),
+                  SizedBox(width: 6),
+                  Text(
+                    'Wrong place? Suggest edit in Google Maps',
+                    style: TextStyle(
+                      color: AppColors.mintTint,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      decoration: TextDecoration.underline,
+                      decorationColor: AppColors.mintTint,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _openMapForEdit(LocationResult location) async {
+    if (widget.onSuggestMapEdit != null) {
+      await widget.onSuggestMapEdit!(location);
+      return;
+    }
+
+    final uri = Uri.https('www.google.com', '/maps/search/', {
+      'api': '1',
+      'query': '${location.latitude},${location.longitude}',
+    });
+
+    final launched = await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    );
+
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open Google Maps.'),
+          backgroundColor: AppColors.dangerRed,
+        ),
+      );
+    }
   }
 
   Widget _buildShareButton(LocationResult location) {

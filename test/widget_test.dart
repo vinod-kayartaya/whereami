@@ -91,6 +91,7 @@ void main() {
       (WidgetTester tester) async {
     NearbyPlace? directedPlace;
     String? sharedText;
+    LocationResult? editedLocation;
 
     await tester.pumpWidget(
       WhereAmIApp(
@@ -103,6 +104,9 @@ void main() {
           },
           onShareLocation: (text) async {
             sharedText = text;
+          },
+          onSuggestMapEdit: (loc) async {
+            editedLocation = loc;
           },
         ),
       ),
@@ -125,6 +129,10 @@ void main() {
       find.text('Mostly you are inside Emerald Tech Park'),
       findsOneWidget,
     );
+
+    await tester.tap(find.byKey(const Key('suggest_map_edit_button')));
+    await tester.pumpAndSettle();
+    expect(editedLocation?.localityName, 'Indiranagar');
 
     await tester.tap(find.byKey(const Key('share_location_button')));
     await tester.pumpAndSettle();
@@ -213,7 +221,7 @@ void main() {
     // Open menu drawer and go to Search History
     await tester.tap(find.byKey(const Key('menu_button')));
     await tester.pumpAndSettle();
-    expect(find.text('Version 1.1.0'), findsOneWidget);
+    expect(find.text('Version 1.2.0'), findsOneWidget);
     await tester.tap(find.byKey(const Key('drawer_history_tile')));
     await tester.pumpAndSettle();
 

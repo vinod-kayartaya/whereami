@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:geocoding/geocoding.dart' as native_geocoding;
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -329,15 +330,15 @@ class LocationService {
               'Content-Type': 'application/json',
               'X-Goog-Api-Key': googleMapsApiKey,
               'X-Goog-FieldMask':
-                  'places.displayName,places.primaryType,places.types',
+                  'places.displayName,places.primaryType,places.types,places.location',
             },
             body: jsonEncode({
-              'maxResultCount': 3,
+              'maxResultCount': 5,
               'rankPreference': 'DISTANCE',
               'locationRestriction': {
                 'circle': {
                   'center': {'latitude': latitude, 'longitude': longitude},
-                  'radius': 75.0,
+                  'radius': 60.0,
                 },
               },
             }),
@@ -348,6 +349,37 @@ class LocationService {
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final places = data['places'] as List<dynamic>? ?? const [];
       if (places.isEmpty) return null;
+
+      const ignoredPrimaryTypes = {
+        'atm',
+        'bus_stop',
+        'bus_station',
+        'transit_station',
+        'taxi_stand',
+        'parking',
+        'gas_station',
+        'electric_vehicle_charging_station',
+        'public_bath',
+        'public_bathroom',
+      };
+
+      const largeVenueTypes = {
+        'shopping_mall',
+        'park',
+        'university',
+        'hospital',
+        'corporate_office',
+        'apartment_building',
+        'apartment_complex',
+        'condominium_complex',
+        'stadium',
+        'airport',
+        'train_station',
+        'convention_center',
+      };
+
+      _VenueInfo? bestVenue;
+      var bestPriority = -1;
 
       for (final raw in places) {
         if (raw is! Map<String, dynamic>) continue;
@@ -360,23 +392,61 @@ class LocationService {
             .whereType<String>()
             .toSet();
 
-        if (primaryType == 'shopping_mall' || types.contains('shopping_mall')) {
-          return _VenueInfo(name, 'Mall');
+        if (ignoredPrimaryTypes.contains(primaryType)) continue;
+
+        final loc = raw['location'] as Map<String, dynamic>?;
+        final pLat = (loc?['latitude'] as num?)?.toDouble();
+        final pLon = (loc?['longitude'] as num?)?.toDouble();
+
+        final isLargeVenue = largeVenueTypes.contains(primaryType) ||
+            types.any(largeVenueTypes.contains);
+
+        if (pLat != null && pLon != null) {
+          final dist = _haversineMeters(latitude, longitude, pLat, pLon);
+          final maxAllowed = isLargeVenue ? 60.0 : 35.0;
+          if (dist > maxAllowed) continue;
         }
-        if (primaryType == 'park' || types.contains('park')) {
-          return _VenueInfo(name, 'Park');
+
+        final priority = isLargeVenue ? 2 : 1;
+        if (priority > bestPriority) {
+          bestPriority = priority;
+          if (primaryType == 'shopping_mall' ||
+              types.contains('shopping_mall')) {
+            bestVenue = _VenueInfo(name, 'Mall');
+          } else if (primaryType == 'park' || types.contains('park')) {
+            bestVenue = _VenueInfo(name, 'Park');
+          } else if (primaryType == 'corporate_office' ||
+              types.contains('corporate_office') ||
+              primaryType == 'university') {
+            bestVenue = _VenueInfo(name, 'Office');
+          } else {
+            bestVenue = _VenueInfo(name, 'Building');
+          }
+          if (isLargeVenue) break;
         }
-        if (primaryType == 'corporate_office' ||
-            types.contains('corporate_office') ||
-            primaryType == 'university') {
-          return _VenueInfo(name, 'Office');
-        }
-        return _VenueInfo(name, 'Building');
       }
-      return null;
+      return bestVenue;
     } catch (_) {
       return null;
     }
+  }
+
+  double _haversineMeters(
+    double lat1,
+    double lon1,
+    double lat2,
+    double lon2,
+  ) {
+    const earthRadius = 6371000.0;
+    final dLat = (lat2 - lat1) * (math.pi / 180.0);
+    final dLon = (lon2 - lon1) * (math.pi / 180.0);
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1 * (math.pi / 180.0)) *
+            math.cos(lat2 * (math.pi / 180.0)) *
+            math.sin(dLon / 2) *
+            math.sin(dLon / 2);
+    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    return earthRadius * c;
   }
 
   Future<native_geocoding.Placemark?> _resolveNativePlacemark(
