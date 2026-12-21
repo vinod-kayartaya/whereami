@@ -65,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
-  String _appVersion = '2.2.2';
+  String _appVersion = '2.3.0';
 
   @override
   void initState() {
@@ -1289,7 +1289,7 @@ class _HomeScreenState extends State<HomeScreen>
               _subscriptionService.isSubscribed
                   ? Icons.verified_rounded
                   : Icons.workspace_premium_rounded,
-              color: AppColors.emeraldGreen,
+              color: AppColors.proGold,
             ),
             title: Text(
               _subscriptionService.isSubscribed

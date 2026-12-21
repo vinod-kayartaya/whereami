@@ -44,17 +44,28 @@ class SubscriptionScreen extends StatelessWidget {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.white.withValues(alpha: 0.2),
+                        color: AppColors.proGoldSoft,
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      child: Text(
-                        isPro ? 'ACTIVE SUBSCRIPTION' : 'OPTIONAL UPGRADE',
-                        style: const TextStyle(
-                          color: AppColors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.workspace_premium_rounded,
+                            size: 14,
+                            color: AppColors.proGold,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            isPro ? 'PRO ACTIVE' : 'OPTIONAL PRO UPGRADE',
+                            style: const TextStyle(
+                              color: AppColors.proGold,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.7,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -72,7 +83,7 @@ class SubscriptionScreen extends StatelessWidget {
                     Text(
                       isPro
                           ? 'Thank you for supporting the app! You have ad-free access and Google Maps precision.'
-                          : 'The app is free to use with OpenStreetMap and ads. Subscribe anytime for ad-free lookups and Google Maps precision.',
+                          : 'The app is free forever with OpenStreetMap and ads. Upgrade anytime for ad-free lookups and Google Maps precision.',
                       style: const TextStyle(
                         color: AppColors.mintTint,
                         fontSize: 13.5,
@@ -84,7 +95,7 @@ class SubscriptionScreen extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               const Text(
-                'What you get with Pro',
+                'Free vs. Pro Comparison',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -92,22 +103,8 @@ class SubscriptionScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
-              _benefitTile(
-                Icons.location_city_rounded,
-                'Google Maps Precision',
-                'Uses Google Geocoding & Google Places API for exact building, campus, and apartment names.',
-              ),
-              _benefitTile(
-                Icons.block_rounded,
-                'Ad-Free Experience',
-                'Removes all banner ads across the app.',
-              ),
-              _benefitTile(
-                Icons.explore_rounded,
-                'Enhanced Nearby Places',
-                'Discover nearby temples, medical shops, hospitals, hotels, and restaurants via Google Places.',
-              ),
-              const SizedBox(height: 16),
+              _buildComparisonTable(),
+              const SizedBox(height: 20),
               if (subscriptionService.errorMessage != null) ...[
                 Card(
                   color: AppColors.mintTint,
@@ -135,27 +132,66 @@ class SubscriptionScreen extends StatelessWidget {
                     ),
                   )
                 else if (products.isNotEmpty)
-                  ...products.map(
-                    (product) => Padding(
+                  ...products.map((product) {
+                    final isYearly =
+                        product.id.toLowerCase().contains('year');
+                    return Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: Card(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(
+                            color: isYearly
+                                ? AppColors.proGold
+                                : AppColors.borderGreen,
+                            width: isYearly ? 1.5 : 1,
+                          ),
+                        ),
                         child: ListTile(
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 8,
                           ),
-                          title: Text(
-                            product.title,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textDark,
-                            ),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  product.title,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textDark,
+                                  ),
+                                ),
+                              ),
+                              if (isYearly)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.proGoldSoft,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Text(
+                                    'BEST VALUE',
+                                    style: TextStyle(
+                                      color: AppColors.proGold,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                          subtitle: Text(
-                            product.description,
-                            style: const TextStyle(
-                              color: AppColors.textMuted,
-                              fontSize: 13,
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              product.description,
+                              style: const TextStyle(
+                                color: AppColors.textMuted,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
                           trailing: FilledButton(
@@ -165,8 +201,8 @@ class SubscriptionScreen extends StatelessWidget {
                           ),
                         ),
                       ),
-                    ),
-                  )
+                    );
+                  })
                 else
                   Card(
                     child: Padding(
@@ -222,35 +258,121 @@ class SubscriptionScreen extends StatelessWidget {
     );
   }
 
-  Widget _benefitTile(IconData icon, String title, String subtitle) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Card(
-        child: ListTile(
-          leading: Container(
-            width: 40,
-            height: 40,
-            decoration: const BoxDecoration(
-              color: AppColors.mintTint,
-              shape: BoxShape.circle,
+  Widget _buildComparisonTable() {
+    const rows = <(String, String, String)>[
+      ('GPS Locality & Address', 'Included', 'Included'),
+      ('Map Data Source', 'OpenStreetMap', 'Google Maps'),
+      ('Building / Campus Detection', 'Basic', 'High Precision'),
+      ('Nearby Places Lookup', 'On-demand', 'Google Places'),
+      ('Share & Google Maps Link', 'Included', 'Included'),
+      ('Local Search History', 'Included', 'Included'),
+      ('Advertisements', 'Banner Ads', 'Ad-Free'),
+    ];
+
+    return Card(
+      key: const Key('free_vs_pro_table'),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Container(
+            color: AppColors.mintTint,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            child: Row(
+              children: [
+                const Expanded(
+                  flex: 5,
+                  child: Text(
+                    'Feature',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.forestGreen,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                const Expanded(
+                  flex: 3,
+                  child: Text(
+                    'Free',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textMuted,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  flex: 3,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.proGoldSoft,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Text(
+                        'Pro',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.proGold,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            child: Icon(icon, color: AppColors.emeraldGreen, size: 22),
           ),
-          title: Text(
-            title,
-            style: const TextStyle(
-              fontWeight: FontWeight.w600,
-              color: AppColors.textDark,
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: AppColors.borderGreen),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 5,
+                    child: Text(
+                      rows[i].$1,
+                      style: const TextStyle(
+                        color: AppColors.textDark,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      rows[i].$2,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      rows[i].$3,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AppColors.forestGreen,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          subtitle: Text(
-            subtitle,
-            style: const TextStyle(
-              color: AppColors.textMuted,
-              fontSize: 13,
-            ),
-          ),
-        ),
+          ],
+        ],
       ),
     );
   }

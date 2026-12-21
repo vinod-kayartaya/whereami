@@ -4,17 +4,19 @@ import 'package:flutter/material.dart';
 class AppColors {
   AppColors._();
 
-  static const Color forestGreen = Color(0xFF0B5D33);
-  static const Color emeraldGreen = Color(0xFF148046);
+  static const Color forestGreen = Color(0xFF0D4F2B);
+  static const Color emeraldGreen = Color(0xFF157F47);
   static const Color leafGreen = Color(0xFF1E9E58);
   static const Color brightMint = Color(0xFF34C77B);
   static const Color mintTint = Color(0xFFDDF4E6);
-  static const Color softMint = Color(0xFFF2FBF5);
+  static const Color softMint = Color(0xFFF8FBF9);
   static const Color white = Color(0xFFFFFFFF);
   static const Color textDark = Color(0xFF0D2818);
   static const Color textMuted = Color(0xFF4A6B57);
-  static const Color borderGreen = Color(0xFFC2E6CF);
+  static const Color borderGreen = Color(0xFFDCECE2);
   static const Color dangerRed = Color(0xFFC62828);
+  static const Color proGold = Color(0xFFD97706);
+  static const Color proGoldSoft = Color(0xFFFEF3C7);
 }
 
 class AppTheme {
