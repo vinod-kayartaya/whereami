@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/nearby_place.dart';
 import '../models/search_history_entry.dart';
 import '../services/history_service.dart';
+import '../services/interstitial_ad_service.dart';
 import '../services/location_service.dart';
 import '../services/places_service.dart';
 import '../services/subscription_service.dart';
@@ -18,6 +19,7 @@ class HomeScreen extends StatefulWidget {
   final PlacesService? placesService;
   final HistoryService? historyService;
   final SubscriptionService? subscriptionService;
+  final InterstitialAdService? interstitialAdService;
   final bool enableRealAds;
   final Future<void> Function(NearbyPlace place)? onOpenPlaceDirections;
   final Future<void> Function(String text)? onShareLocation;
@@ -30,6 +32,7 @@ class HomeScreen extends StatefulWidget {
     this.placesService,
     this.historyService,
     this.subscriptionService,
+    this.interstitialAdService,
     this.enableRealAds = true,
     this.onOpenPlaceDirections,
     this.onShareLocation,
@@ -50,6 +53,8 @@ class _HomeScreenState extends State<HomeScreen>
   late final HistoryService _historyService;
   late final SubscriptionService _subscriptionService;
   late final bool _ownsSubscriptionService;
+  late final InterstitialAdService _interstitialAdService;
+  late final bool _ownsInterstitialAdService;
   late final AnimationController _pulseController;
 
   bool _hasSearched = false;
@@ -65,7 +70,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
-  String _appVersion = '2.3.0';
+  String _appVersion = '2.4.0';
 
   @override
   void initState() {
@@ -76,6 +81,9 @@ class _HomeScreenState extends State<HomeScreen>
     _ownsSubscriptionService = widget.subscriptionService == null;
     _subscriptionService =
         widget.subscriptionService ?? SubscriptionService();
+    _ownsInterstitialAdService = widget.interstitialAdService == null;
+    _interstitialAdService = widget.interstitialAdService ??
+        InterstitialAdService(enableRealAds: widget.enableRealAds);
 
     _pulseController = AnimationController(
       vsync: this,
@@ -86,6 +94,9 @@ class _HomeScreenState extends State<HomeScreen>
     _loadAppVersion();
     if (_ownsSubscriptionService) {
       _subscriptionService.initialize();
+    }
+    if (!_subscriptionService.isSubscribed) {
+      _interstitialAdService.preload();
     }
   }
 
@@ -108,6 +119,9 @@ class _HomeScreenState extends State<HomeScreen>
     _pulseController.dispose();
     if (_ownsSubscriptionService) {
       _subscriptionService.dispose();
+    }
+    if (_ownsInterstitialAdService) {
+      _interstitialAdService.dispose();
     }
     super.dispose();
   }
@@ -188,6 +202,11 @@ class _HomeScreenState extends State<HomeScreen>
     final location = _currentLocation;
     if (location == null || _isLoadingPlaces) return;
 
+    await _interstitialAdService.maybeShowAd(
+      isSubscribed: _subscriptionService.isSubscribed,
+    );
+    if (!mounted) return;
+
     setState(() {
       _placesRequested = true;
       _isLoadingPlaces = true;
@@ -218,6 +237,10 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _openHistory() async {
     Navigator.of(context).pop(); // close drawer
+    await _interstitialAdService.maybeShowAd(
+      isSubscribed: _subscriptionService.isSubscribed,
+    );
+    if (!mounted) return;
     final selected = await Navigator.of(context).push<SearchHistoryEntry>(
       MaterialPageRoute(
         builder: (_) => HistoryScreen(historyService: _historyService),
@@ -225,6 +248,10 @@ class _HomeScreenState extends State<HomeScreen>
     );
     await _refreshHistoryCount();
     if (selected != null && mounted) {
+      await _interstitialAdService.maybeShowAd(
+        isSubscribed: _subscriptionService.isSubscribed,
+      );
+      if (!mounted) return;
       setState(() {
         _hasSearched = true;
         _isLoadingLocation = false;
@@ -999,6 +1026,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _openLocationInMaps(LocationResult location) async {
+    await _interstitialAdService.maybeShowAd(
+      isSubscribed: _subscriptionService.isSubscribed,
+    );
+    if (!mounted) return;
     if (widget.onOpenLocationInMaps != null) {
       await widget.onOpenLocationInMaps!(location);
       return;
@@ -1025,6 +1056,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _shareCurrentLocation(LocationResult location) async {
+    await _interstitialAdService.maybeShowAd(
+      isSubscribed: _subscriptionService.isSubscribed,
+    );
+    if (!mounted) return;
     final message = _buildShareMessage(location);
     if (widget.onShareLocation != null) {
       await widget.onShareLocation!(message);

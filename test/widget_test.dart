@@ -7,6 +7,7 @@ import 'package:whereami/models/search_history_entry.dart';
 import 'package:whereami/screens/home_screen.dart';
 import 'package:whereami/screens/splash_screen.dart';
 import 'package:whereami/services/history_service.dart';
+import 'package:whereami/services/interstitial_ad_service.dart';
 import 'package:whereami/services/location_service.dart';
 import 'package:whereami/services/places_service.dart';
 import 'package:whereami/services/subscription_service.dart';
@@ -321,7 +322,7 @@ void main() {
     // Open menu drawer and go to Search History
     await tester.tap(find.byKey(const Key('menu_button')));
     await tester.pumpAndSettle();
-    expect(find.text('Version 2.3.0'), findsOneWidget);
+    expect(find.text('Version 2.4.0'), findsOneWidget);
     await tester.tap(find.byKey(const Key('drawer_subscription_tile')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('free_vs_pro_table')), findsOneWidget);
@@ -359,5 +360,49 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     expect(find.text('Ready'), findsOneWidget);
+  });
+
+  test('InterstitialAdService shows periodically for free users and never for subscribers',
+      () async {
+    final freeAdService = InterstitialAdService(
+      enableRealAds: false,
+      actionsPerAd: 3,
+      minCooldown: const Duration(seconds: 90),
+    );
+    final baseTime = DateTime(2026, 12, 21, 12, 0);
+
+    // Actions 1 and 2 do not show an ad
+    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime), isFalse);
+    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 10))), isFalse);
+    // Action 3 triggers the ad
+    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 20))), isTrue);
+    expect(freeAdService.shownCount, 1);
+
+    // Actions within cooldown do not trigger another ad even after 3 actions
+    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 30))), isFalse);
+    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 40))), isFalse);
+    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 50))), isFalse);
+    expect(freeAdService.shownCount, 1);
+
+    // Once cooldown has passed (90s after 20s -> >= 110s), next action triggers
+    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 120))), isTrue);
+    expect(freeAdService.shownCount, 2);
+
+    // Subscribers never see interstitial ads
+    final proAdService = InterstitialAdService(
+      enableRealAds: false,
+      actionsPerAd: 3,
+      minCooldown: const Duration(seconds: 90),
+    );
+    for (var i = 0; i < 6; i++) {
+      expect(
+        await proAdService.maybeShowAd(
+          isSubscribed: true,
+          now: baseTime.add(Duration(minutes: i * 5)),
+        ),
+        isFalse,
+      );
+    }
+    expect(proAdService.shownCount, 0);
   });
 }
