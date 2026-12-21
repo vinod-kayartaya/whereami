@@ -56,7 +56,9 @@ class LocationService {
         googleMapsApiKey = googleMapsApiKey ??
             const String.fromEnvironment('GOOGLE_MAPS_API_KEY');
 
-  Future<LocationResult> detectCurrentLocation() async {
+  Future<LocationResult> detectCurrentLocation({
+    bool useGoogleApis = false,
+  }) async {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       throw const LocationFailure(
@@ -89,15 +91,20 @@ class LocationService {
       ),
     );
 
-    return resolveLocality(position.latitude, position.longitude);
+    return resolveLocality(
+      position.latitude,
+      position.longitude,
+      useGoogleApis: useGoogleApis,
+    );
   }
 
   Future<LocationResult> resolveLocality(
     double latitude,
-    double longitude,
-  ) async {
-    // 0. If Google Maps API key is configured, use Google Geocoding + Places (New)
-    if (googleMapsApiKey.isNotEmpty) {
+    double longitude, {
+    bool useGoogleApis = false,
+  }) async {
+    // 0. Use Google Geocoding + Places (New) only for subscribed users
+    if (useGoogleApis && googleMapsApiKey.isNotEmpty) {
       try {
         final googleResult = await _resolveWithGoogleMaps(latitude, longitude);
         if (googleResult != null) {

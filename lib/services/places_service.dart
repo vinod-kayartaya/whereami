@@ -26,9 +26,10 @@ class PlacesService {
     double longitude, {
     int radiusMeters = 2500,
     int limit = 30,
+    bool useGoogleApis = false,
   }) async {
-    // 0. If Google Maps API key is configured, use Google Places API (New)
-    if (googleMapsApiKey.isNotEmpty) {
+    // 0. Use Google Places API (New) only for subscribed users
+    if (useGoogleApis && googleMapsApiKey.isNotEmpty) {
       try {
         final googlePlaces = await _fetchFromGooglePlaces(
           latitude,

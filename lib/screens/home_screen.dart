@@ -7,13 +7,18 @@ import '../models/search_history_entry.dart';
 import '../services/history_service.dart';
 import '../services/location_service.dart';
 import '../services/places_service.dart';
+import '../services/subscription_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ad_banner.dart';
 import 'history_screen.dart';
+import 'subscription_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final LocationService? locationService;
   final PlacesService? placesService;
   final HistoryService? historyService;
+  final SubscriptionService? subscriptionService;
+  final bool enableRealAds;
   final Future<void> Function(NearbyPlace place)? onOpenPlaceDirections;
   final Future<void> Function(String text)? onShareLocation;
   final Future<void> Function(LocationResult location)? onSuggestMapEdit;
@@ -23,6 +28,8 @@ class HomeScreen extends StatefulWidget {
     this.locationService,
     this.placesService,
     this.historyService,
+    this.subscriptionService,
+    this.enableRealAds = true,
     this.onOpenPlaceDirections,
     this.onShareLocation,
     this.onSuggestMapEdit,
@@ -39,6 +46,8 @@ class _HomeScreenState extends State<HomeScreen>
   late final LocationService _locationService;
   late final PlacesService _placesService;
   late final HistoryService _historyService;
+  late final SubscriptionService _subscriptionService;
+  late final bool _ownsSubscriptionService;
   late final AnimationController _pulseController;
 
   bool _hasSearched = false;
@@ -53,7 +62,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
-  String _appVersion = '1.2.0';
+  String _appVersion = '2.0.0';
 
   @override
   void initState() {
@@ -61,6 +70,9 @@ class _HomeScreenState extends State<HomeScreen>
     _locationService = widget.locationService ?? LocationService();
     _placesService = widget.placesService ?? PlacesService();
     _historyService = widget.historyService ?? HistoryService();
+    _ownsSubscriptionService = widget.subscriptionService == null;
+    _subscriptionService =
+        widget.subscriptionService ?? SubscriptionService();
 
     _pulseController = AnimationController(
       vsync: this,
@@ -69,6 +81,9 @@ class _HomeScreenState extends State<HomeScreen>
 
     _refreshHistoryCount();
     _loadAppVersion();
+    if (_ownsSubscriptionService) {
+      _subscriptionService.initialize();
+    }
   }
 
   Future<void> _loadAppVersion() async {
@@ -88,6 +103,9 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void dispose() {
     _pulseController.dispose();
+    if (_ownsSubscriptionService) {
+      _subscriptionService.dispose();
+    }
     super.dispose();
   }
 
@@ -114,8 +132,12 @@ class _HomeScreenState extends State<HomeScreen>
       _viewingTimestamp = null;
     });
 
+    final useGoogleApis = _subscriptionService.isSubscribed;
+
     try {
-      final location = await _locationService.detectCurrentLocation();
+      final location = await _locationService.detectCurrentLocation(
+        useGoogleApis: useGoogleApis,
+      );
       if (!mounted) return;
       setState(() {
         _currentLocation = location;
@@ -128,6 +150,7 @@ class _HomeScreenState extends State<HomeScreen>
         places = await _placesService.fetchNearbyPlaces(
           location.latitude,
           location.longitude,
+          useGoogleApis: useGoogleApis,
         );
       } catch (_) {
         placesWarning =
@@ -217,26 +240,36 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      key: _scaffoldKey,
-      drawer: _buildDrawer(),
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeader(),
-            Expanded(
-              child: Stack(
-                children: [
-                  _hasSearched
-                      ? _buildResultsArea()
-                      : _buildInitialPrompt(),
-                  _buildAnimatedActionButton(),
-                ],
-              ),
+    return ListenableBuilder(
+      listenable: _subscriptionService,
+      builder: (context, _) {
+        final isSubscribed = _subscriptionService.isSubscribed;
+        return Scaffold(
+          key: _scaffoldKey,
+          drawer: _buildDrawer(),
+          body: SafeArea(
+            child: Column(
+              children: [
+                _buildHeader(),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      _hasSearched
+                          ? _buildResultsArea()
+                          : _buildInitialPrompt(),
+                      _buildAnimatedActionButton(),
+                    ],
+                  ),
+                ),
+                AdBanner(
+                  showAds: !isSubscribed,
+                  enableRealAds: widget.enableRealAds,
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -1063,7 +1096,8 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _buildDrawer() {
     return Drawer(
       backgroundColor: AppColors.white,
-      child: Column(
+      child: ListView(
+        padding: EdgeInsets.zero,
         children: [
           Container(
             width: double.infinity,
@@ -1162,6 +1196,40 @@ class _HomeScreenState extends State<HomeScreen>
                 : null,
             onTap: _openHistory,
           ),
+          ListTile(
+            key: const Key('drawer_subscription_tile'),
+            leading: Icon(
+              _subscriptionService.isSubscribed
+                  ? Icons.verified_rounded
+                  : Icons.workspace_premium_rounded,
+              color: AppColors.emeraldGreen,
+            ),
+            title: Text(
+              _subscriptionService.isSubscribed
+                  ? 'Where Am I? Pro'
+                  : 'Upgrade to Pro',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              _subscriptionService.isSubscribed
+                  ? 'Ad-free • Google Maps precision'
+                  : 'Ad-free & Google Maps precision',
+              style: const TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 12,
+              ),
+            ),
+            onTap: () {
+              Navigator.of(context).pop();
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => SubscriptionScreen(
+                    subscriptionService: _subscriptionService,
+                  ),
+                ),
+              );
+            },
+          ),
           const Divider(height: 24),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16),
@@ -1187,7 +1255,7 @@ class _HomeScreenState extends State<HomeScreen>
               ],
             ),
           ),
-          const Spacer(),
+          const SizedBox(height: 16),
           const Divider(height: 1),
           SafeArea(
             top: false,
