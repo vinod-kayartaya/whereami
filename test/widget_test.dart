@@ -29,6 +29,7 @@ class _FakeLocationService extends LocationService {
 class _FakePlacesService extends PlacesService {
   final List<NearbyPlace> places;
   bool? lastUseGoogleApis;
+  int callCount = 0;
 
   _FakePlacesService(this.places);
 
@@ -40,6 +41,7 @@ class _FakePlacesService extends PlacesService {
     int limit = 30,
     bool useGoogleApis = false,
   }) async {
+    callCount++;
     lastUseGoogleApis = useGoogleApis;
     return places;
   }
@@ -146,9 +148,9 @@ void main() {
     await tester.tap(buttonFinder);
     await tester.pumpAndSettle();
 
-    // Free users use fallback APIs (not Google APIs)
+    // Free users use fallback APIs (not Google APIs) and places are not fetched yet
     expect(locationService.lastUseGoogleApis, isFalse);
-    expect(placesService.lastUseGoogleApis, isFalse);
+    expect(placesService.callCount, 0);
 
     expect(find.text('Indiranagar'), findsOneWidget);
     expect(
@@ -166,6 +168,18 @@ void main() {
     expect(sharedText, contains('mostly inside Emerald Tech Park'));
     expect(sharedText, contains('12.971600, 77.594600'));
     expect(sharedText, contains('https://maps.google.com/?q=12.9716,77.5946'));
+
+    // Tap Show Nearby Places to trigger places lookup
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('show_nearby_places_button')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('show_nearby_places_button')));
+    await tester.pumpAndSettle();
+    expect(placesService.callCount, 1);
+    expect(placesService.lastUseGoogleApis, isFalse);
+
     await tester.scrollUntilVisible(
       find.text('Sri Someshwara Temple'),
       150,
@@ -245,6 +259,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(locationService.lastUseGoogleApis, isTrue);
+    expect(placesService.callCount, 0);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('show_nearby_places_button')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('show_nearby_places_button')));
+    await tester.pumpAndSettle();
+    expect(placesService.callCount, 1);
     expect(placesService.lastUseGoogleApis, isTrue);
   });
 
@@ -288,7 +312,7 @@ void main() {
     // Open menu drawer and go to Search History
     await tester.tap(find.byKey(const Key('menu_button')));
     await tester.pumpAndSettle();
-    expect(find.text('Version 2.0.0'), findsOneWidget);
+    expect(find.text('Version 2.1.0'), findsOneWidget);
     await tester.tap(find.byKey(const Key('drawer_history_tile')));
     await tester.pumpAndSettle();
 

@@ -52,6 +52,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   bool _hasSearched = false;
   bool _isLoadingLocation = false;
+  bool _placesRequested = false;
   bool _isLoadingPlaces = false;
   String? _errorMessage;
   bool _openSettingsSuggested = false;
@@ -62,7 +63,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
-  String _appVersion = '2.0.0';
+  String _appVersion = '2.1.0';
 
   @override
   void initState() {
@@ -124,7 +125,9 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() {
       _hasSearched = true;
       _isLoadingLocation = true;
-      _isLoadingPlaces = true;
+      _placesRequested = false;
+      _isLoadingPlaces = false;
+      _places = [];
       _errorMessage = null;
       _placesWarning = null;
       _openSettingsSuggested = false;
@@ -144,26 +147,6 @@ class _HomeScreenState extends State<HomeScreen>
         _isLoadingLocation = false;
       });
 
-      List<NearbyPlace> places = [];
-      String? placesWarning;
-      try {
-        places = await _placesService.fetchNearbyPlaces(
-          location.latitude,
-          location.longitude,
-          useGoogleApis: useGoogleApis,
-        );
-      } catch (_) {
-        placesWarning =
-            'Could not load nearby places right now. Check your internet connection and try again.';
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _places = places;
-        _placesWarning = placesWarning;
-        _isLoadingPlaces = false;
-      });
-
       final entry = SearchHistoryEntry(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         localityName: location.localityName,
@@ -173,7 +156,7 @@ class _HomeScreenState extends State<HomeScreen>
         latitude: location.latitude,
         longitude: location.longitude,
         timestamp: DateTime.now(),
-        places: places,
+        places: const [],
       );
       final updated = await _historyService.addEntry(entry);
       if (!mounted) return;
@@ -199,6 +182,38 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _loadNearbyPlaces() async {
+    final location = _currentLocation;
+    if (location == null || _isLoadingPlaces) return;
+
+    setState(() {
+      _placesRequested = true;
+      _isLoadingPlaces = true;
+      _placesWarning = null;
+      _selectedCategory = null;
+    });
+
+    try {
+      final places = await _placesService.fetchNearbyPlaces(
+        location.latitude,
+        location.longitude,
+        useGoogleApis: _subscriptionService.isSubscribed,
+      );
+      if (!mounted) return;
+      setState(() {
+        _places = places;
+        _isLoadingPlaces = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _placesWarning =
+            'Could not load nearby places right now. Check your internet connection and try again.';
+        _isLoadingPlaces = false;
+      });
+    }
+  }
+
   Future<void> _openHistory() async {
     Navigator.of(context).pop(); // close drawer
     final selected = await Navigator.of(context).push<SearchHistoryEntry>(
@@ -211,6 +226,7 @@ class _HomeScreenState extends State<HomeScreen>
       setState(() {
         _hasSearched = true;
         _isLoadingLocation = false;
+        _placesRequested = selected.places.isNotEmpty;
         _isLoadingPlaces = false;
         _errorMessage = null;
         _placesWarning = null;
@@ -587,144 +603,174 @@ class _HomeScreenState extends State<HomeScreen>
           _buildLocationCard(location),
           const SizedBox(height: 12),
           _buildShareButton(location),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              const Text(
-                'Popular Nearby Places',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textDark,
+          const SizedBox(height: 16),
+          if (!_placesRequested)
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('show_nearby_places_button'),
+                onPressed: _loadNearbyPlaces,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.emeraldGreen,
+                  foregroundColor: AppColors.white,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 14,
+                    horizontal: 16,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: const Icon(Icons.explore_rounded, size: 20),
+                label: const Text(
+                  'Show Nearby Places',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-              const Spacer(),
-              if (!_isLoadingPlaces)
-                Text(
-                  '${filtered.length} found',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.emeraldGreen,
+            )
+          else ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Text(
+                  'Popular Nearby Places',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textDark,
                   ),
                 ),
-            ],
-          ),
-          if (availableCategories.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 40,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: const Text('All'),
-                      selected: _selectedCategory == null,
-                      onSelected: (_) {
-                        setState(() => _selectedCategory = null);
-                      },
+                const Spacer(),
+                if (!_isLoadingPlaces)
+                  Text(
+                    '${filtered.length} found',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.emeraldGreen,
                     ),
                   ),
-                  ...PlaceCategory.values
-                      .where(availableCategories.contains)
-                      .map(
-                        (cat) => Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            avatar: Icon(
-                              cat.icon,
-                              size: 16,
-                              color: _selectedCategory == cat
-                                  ? AppColors.white
-                                  : AppColors.emeraldGreen,
+              ],
+            ),
+            if (availableCategories.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 40,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: const Text('All'),
+                        selected: _selectedCategory == null,
+                        onSelected: (_) {
+                          setState(() => _selectedCategory = null);
+                        },
+                      ),
+                    ),
+                    ...PlaceCategory.values
+                        .where(availableCategories.contains)
+                        .map(
+                          (cat) => Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              avatar: Icon(
+                                cat.icon,
+                                size: 16,
+                                color: _selectedCategory == cat
+                                    ? AppColors.white
+                                    : AppColors.emeraldGreen,
+                              ),
+                              label: Text(cat.label),
+                              selected: _selectedCategory == cat,
+                              onSelected: (_) {
+                                setState(() {
+                                  _selectedCategory =
+                                      _selectedCategory == cat ? null : cat;
+                                });
+                              },
                             ),
-                            label: Text(cat.label),
-                            selected: _selectedCategory == cat,
-                            onSelected: (_) {
-                              setState(() {
-                                _selectedCategory =
-                                    _selectedCategory == cat ? null : cat;
-                              });
-                            },
                           ),
                         ),
-                      ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
+            const SizedBox(height: 12),
+            if (_isLoadingPlaces)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Center(
+                  child: Column(
+                    children: [
+                      CircularProgressIndicator(color: AppColors.emeraldGreen),
+                      SizedBox(height: 12),
+                      Text(
+                        'Discovering nearby temples, hotels, hospitals & more...',
+                        style: TextStyle(color: AppColors.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (_placesWarning != null)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.wifi_off_rounded,
+                        color: AppColors.emeraldGreen,
+                        size: 36,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _placesWarning!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.textMuted),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _loadNearbyPlaces,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (filtered.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.explore_off_rounded,
+                        color: AppColors.emeraldGreen,
+                        size: 36,
+                      ),
+                      SizedBox(height: 10),
+                      Text(
+                        'No places found in this category nearby.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppColors.textMuted,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              ...filtered.map(_buildPlaceTile),
           ],
-          const SizedBox(height: 12),
-          if (_isLoadingPlaces)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
-              child: Center(
-                child: Column(
-                  children: [
-                    CircularProgressIndicator(color: AppColors.emeraldGreen),
-                    SizedBox(height: 12),
-                    Text(
-                      'Discovering nearby temples, hotels, hospitals & more...',
-                      style: TextStyle(color: AppColors.textMuted),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else if (_placesWarning != null)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    const Icon(
-                      Icons.wifi_off_rounded,
-                      color: AppColors.emeraldGreen,
-                      size: 36,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      _placesWarning!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: AppColors.textMuted),
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: _findWhereAmI,
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: const Text('Retry'),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else if (filtered.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.explore_off_rounded,
-                      color: AppColors.emeraldGreen,
-                      size: 36,
-                    ),
-                    SizedBox(height: 10),
-                    Text(
-                      'No places found in this category nearby.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: AppColors.textMuted,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            ...filtered.map(_buildPlaceTile),
         ],
       ),
     );
