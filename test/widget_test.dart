@@ -105,6 +105,7 @@ void main() {
     NearbyPlace? directedPlace;
     String? sharedText;
     LocationResult? editedLocation;
+    LocationResult? openedMapLocation;
     final locationService = _FakeLocationService(sampleLocation);
     final placesService = _FakePlacesService(samplePlaces);
     final subscriptionService = SubscriptionService(
@@ -128,6 +129,9 @@ void main() {
           },
           onSuggestMapEdit: (loc) async {
             editedLocation = loc;
+          },
+          onOpenLocationInMaps: (loc) async {
+            openedMapLocation = loc;
           },
         ),
       ),
@@ -157,6 +161,7 @@ void main() {
       find.text('Mostly you are inside Emerald Tech Park'),
       findsOneWidget,
     );
+    expect(find.text('Share My Location'), findsNothing);
 
     await tester.tap(find.byKey(const Key('suggest_map_edit_button')));
     await tester.pumpAndSettle();
@@ -168,6 +173,10 @@ void main() {
     expect(sharedText, contains('mostly inside Emerald Tech Park'));
     expect(sharedText, contains('12.971600, 77.594600'));
     expect(sharedText, contains('https://maps.google.com/?q=12.9716,77.5946'));
+
+    await tester.tap(find.byKey(const Key('open_in_maps_button')));
+    await tester.pumpAndSettle();
+    expect(openedMapLocation?.localityName, 'Indiranagar');
 
     // Tap Show Nearby Places to trigger places lookup
     await tester.scrollUntilVisible(
@@ -312,7 +321,7 @@ void main() {
     // Open menu drawer and go to Search History
     await tester.tap(find.byKey(const Key('menu_button')));
     await tester.pumpAndSettle();
-    expect(find.text('Version 2.1.0'), findsOneWidget);
+    expect(find.text('Version 2.2.0'), findsOneWidget);
     await tester.tap(find.byKey(const Key('drawer_history_tile')));
     await tester.pumpAndSettle();
 

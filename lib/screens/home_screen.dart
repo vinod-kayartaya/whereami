@@ -22,6 +22,7 @@ class HomeScreen extends StatefulWidget {
   final Future<void> Function(NearbyPlace place)? onOpenPlaceDirections;
   final Future<void> Function(String text)? onShareLocation;
   final Future<void> Function(LocationResult location)? onSuggestMapEdit;
+  final Future<void> Function(LocationResult location)? onOpenLocationInMaps;
 
   const HomeScreen({
     super.key,
@@ -33,6 +34,7 @@ class HomeScreen extends StatefulWidget {
     this.onOpenPlaceDirections,
     this.onShareLocation,
     this.onSuggestMapEdit,
+    this.onOpenLocationInMaps,
   });
 
   @override
@@ -63,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
-  String _appVersion = '2.1.0';
+  String _appVersion = '2.2.0';
 
   @override
   void initState() {
@@ -957,30 +959,69 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildShareButton(LocationResult location) {
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton.icon(
-        key: const Key('share_location_button'),
-        onPressed: () => _shareCurrentLocation(location),
-        style: OutlinedButton.styleFrom(
-          backgroundColor: AppColors.white,
-          foregroundColor: AppColors.forestGreen,
-          side: const BorderSide(color: AppColors.borderGreen, width: 1.2),
-          padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-        icon: const Icon(Icons.share_rounded, size: 20),
-        label: const Text(
-          'Share My Location',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+    final buttonStyle = OutlinedButton.styleFrom(
+      backgroundColor: AppColors.white,
+      foregroundColor: AppColors.forestGreen,
+      side: const BorderSide(color: AppColors.borderGreen, width: 1.2),
+      padding: const EdgeInsets.symmetric(vertical: 13),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
       ),
     );
+
+    return Row(
+      children: [
+        Expanded(
+          child: Tooltip(
+            message: 'Share my location',
+            child: OutlinedButton(
+              key: const Key('share_location_button'),
+              onPressed: () => _shareCurrentLocation(location),
+              style: buttonStyle,
+              child: const Icon(Icons.share_rounded, size: 22),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Tooltip(
+            message: 'Open in Google Maps',
+            child: OutlinedButton(
+              key: const Key('open_in_maps_button'),
+              onPressed: () => _openLocationInMaps(location),
+              style: buttonStyle,
+              child: const Icon(Icons.map_rounded, size: 22),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openLocationInMaps(LocationResult location) async {
+    if (widget.onOpenLocationInMaps != null) {
+      await widget.onOpenLocationInMaps!(location);
+      return;
+    }
+
+    final uri = Uri.https('www.google.com', '/maps/search/', {
+      'api': '1',
+      'query': '${location.latitude},${location.longitude}',
+    });
+
+    final launched = await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    );
+
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open Google Maps.'),
+          backgroundColor: AppColors.dangerRed,
+        ),
+      );
+    }
   }
 
   Future<void> _shareCurrentLocation(LocationResult location) async {
