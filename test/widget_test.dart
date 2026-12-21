@@ -321,7 +321,7 @@ void main() {
     // Open menu drawer and go to Search History
     await tester.tap(find.byKey(const Key('menu_button')));
     await tester.pumpAndSettle();
-    expect(find.text('Version 2.2.1'), findsOneWidget);
+    expect(find.text('Version 2.2.2'), findsOneWidget);
     await tester.tap(find.byKey(const Key('drawer_history_tile')));
     await tester.pumpAndSettle();
 
