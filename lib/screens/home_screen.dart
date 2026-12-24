@@ -11,6 +11,7 @@ import '../services/places_service.dart';
 import '../services/subscription_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ad_banner.dart';
+import '../widgets/google_maps_icon.dart';
 import 'history_screen.dart';
 import 'subscription_screen.dart';
 
@@ -70,7 +71,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
-  String _appVersion = '2.5.0';
+  String _appVersion = '2.5.1';
 
   @override
   void initState() {
@@ -1015,7 +1016,7 @@ class _HomeScreenState extends State<HomeScreen>
               key: const Key('open_in_maps_button'),
               onPressed: () => _openLocationInMaps(location),
               style: buttonStyle,
-              child: const Icon(Icons.map_rounded, size: 22),
+              child: const GoogleMapsIcon(size: 24),
             ),
           ),
         ),
