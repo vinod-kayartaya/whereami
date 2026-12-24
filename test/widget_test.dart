@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:whereami/main.dart';
 import 'package:whereami/models/nearby_place.dart';
 import 'package:whereami/models/search_history_entry.dart';
+import 'package:whereami/screens/history_screen.dart';
 import 'package:whereami/screens/home_screen.dart';
 import 'package:whereami/screens/splash_screen.dart';
 import 'package:whereami/services/history_service.dart';
@@ -113,6 +114,7 @@ void main() {
       initialSubscribed: false,
       enableStore: false,
     );
+    final adService = InterstitialAdService(enableRealAds: false);
 
     await tester.pumpWidget(
       WhereAmIApp(
@@ -121,6 +123,7 @@ void main() {
           placesService: placesService,
           historyService: HistoryService(),
           subscriptionService: subscriptionService,
+          interstitialAdService: adService,
           enableRealAds: false,
           onOpenPlaceDirections: (place) async {
             directedPlace = place;
@@ -153,8 +156,8 @@ void main() {
     await tester.tap(buttonFinder);
     await tester.pumpAndSettle();
 
-    // Free users use fallback APIs (not Google APIs) and places are not fetched yet
-    expect(locationService.lastUseGoogleApis, isFalse);
+    // All users use Google Location API, and places are not fetched yet
+    expect(locationService.lastUseGoogleApis, isTrue);
     expect(placesService.callCount, 0);
 
     expect(find.text('Indiranagar'), findsOneWidget);
@@ -174,12 +177,14 @@ void main() {
     expect(sharedText, contains('mostly inside Emerald Tech Park'));
     expect(sharedText, contains('12.971600, 77.594600'));
     expect(sharedText, contains('https://maps.google.com/?q=12.9716,77.5946'));
+    expect(adService.shownCount, 1);
 
     await tester.tap(find.byKey(const Key('open_in_maps_button')));
     await tester.pumpAndSettle();
     expect(openedMapLocation?.localityName, 'Indiranagar');
+    expect(adService.shownCount, 2);
 
-    // Tap Show Nearby Places to trigger places lookup
+    // Tap Show Nearby Places to trigger places lookup (1st click: no ad)
     await tester.scrollUntilVisible(
       find.byKey(const Key('show_nearby_places_button')),
       150,
@@ -189,6 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(placesService.callCount, 1);
     expect(placesService.lastUseGoogleApis, isFalse);
+    expect(adService.shownCount, 2);
 
     await tester.scrollUntilVisible(
       find.text('Sri Someshwara Temple'),
@@ -322,7 +328,7 @@ void main() {
     // Open menu drawer and go to Search History
     await tester.tap(find.byKey(const Key('menu_button')));
     await tester.pumpAndSettle();
-    expect(find.text('Version 2.4.0'), findsOneWidget);
+    expect(find.text('Version 2.5.0'), findsOneWidget);
     await tester.tap(find.byKey(const Key('drawer_subscription_tile')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('free_vs_pro_table')), findsOneWidget);
@@ -362,47 +368,87 @@ void main() {
     expect(find.text('Ready'), findsOneWidget);
   });
 
-  test('InterstitialAdService shows periodically for free users and never for subscribers',
+  test('InterstitialAdService shows periodically every 3rd click and immediately on showAd for free users, never for subscribers',
       () async {
     final freeAdService = InterstitialAdService(
       enableRealAds: false,
       actionsPerAd: 3,
-      minCooldown: const Duration(seconds: 90),
     );
-    final baseTime = DateTime(2026, 12, 21, 12, 0);
 
-    // Actions 1 and 2 do not show an ad
-    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime), isFalse);
-    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 10))), isFalse);
-    // Action 3 triggers the ad
-    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 20))), isTrue);
+    // maybeShowAd triggers every 3rd click
+    expect(await freeAdService.maybeShowAd(isSubscribed: false), isFalse);
+    expect(await freeAdService.maybeShowAd(isSubscribed: false), isFalse);
+    expect(await freeAdService.maybeShowAd(isSubscribed: false), isTrue);
     expect(freeAdService.shownCount, 1);
 
-    // Actions within cooldown do not trigger another ad even after 3 actions
-    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 30))), isFalse);
-    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 40))), isFalse);
-    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 50))), isFalse);
-    expect(freeAdService.shownCount, 1);
-
-    // Once cooldown has passed (90s after 20s -> >= 110s), next action triggers
-    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 120))), isTrue);
+    expect(await freeAdService.maybeShowAd(isSubscribed: false), isFalse);
+    expect(await freeAdService.maybeShowAd(isSubscribed: false), isFalse);
+    expect(await freeAdService.maybeShowAd(isSubscribed: false), isTrue);
     expect(freeAdService.shownCount, 2);
+
+    // showAd triggers immediately every time for free users
+    expect(await freeAdService.showAd(isSubscribed: false), isTrue);
+    expect(await freeAdService.showAd(isSubscribed: false), isTrue);
+    expect(freeAdService.shownCount, 4);
 
     // Subscribers never see interstitial ads
     final proAdService = InterstitialAdService(
       enableRealAds: false,
       actionsPerAd: 3,
-      minCooldown: const Duration(seconds: 90),
     );
     for (var i = 0; i < 6; i++) {
-      expect(
-        await proAdService.maybeShowAd(
-          isSubscribed: true,
-          now: baseTime.add(Duration(minutes: i * 5)),
-        ),
-        isFalse,
-      );
+      expect(await proAdService.maybeShowAd(isSubscribed: true), isFalse);
+      expect(await proAdService.showAd(isSubscribed: true), isFalse);
     }
     expect(proAdService.shownCount, 0);
+  });
+
+  testWidgets('HistoryScreen blends banner ads every 4th row for free users and hides ads for subscribers',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final historyService = HistoryService();
+    for (var i = 1; i <= 5; i++) {
+      await historyService.addEntry(
+        SearchHistoryEntry(
+          id: 'h$i',
+          localityName: 'Place $i',
+          fullAddress: 'Address $i',
+          latitude: 12.97 + i * 0.001,
+          longitude: 77.59 + i * 0.001,
+          timestamp: DateTime(2026, 12, 24, 10, i),
+          places: const [],
+        ),
+      );
+    }
+
+    // Free user: 5 entries -> 1 blended banner ad after 4th entry
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HistoryScreen(
+          historyService: historyService,
+          showAds: true,
+          enableRealAds: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('free_user_ad_banner')), findsOneWidget);
+    expect(find.text('Place 5'), findsOneWidget);
+    expect(find.text('Place 2'), findsOneWidget);
+
+    // Paid subscriber: 0 banner ads
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HistoryScreen(
+          historyService: historyService,
+          showAds: false,
+          enableRealAds: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('free_user_ad_banner')), findsNothing);
   });
 }

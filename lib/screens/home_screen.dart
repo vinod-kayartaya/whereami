@@ -70,7 +70,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
-  String _appVersion = '2.4.0';
+  String _appVersion = '2.5.0';
 
   @override
   void initState() {
@@ -151,11 +151,9 @@ class _HomeScreenState extends State<HomeScreen>
       _viewingTimestamp = null;
     });
 
-    final useGoogleApis = _subscriptionService.isSubscribed;
-
     try {
       final location = await _locationService.detectCurrentLocation(
-        useGoogleApis: useGoogleApis,
+        useGoogleApis: true,
       );
       if (!mounted) return;
       setState(() {
@@ -237,21 +235,21 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _openHistory() async {
     Navigator.of(context).pop(); // close drawer
-    await _interstitialAdService.maybeShowAd(
+    await _interstitialAdService.showAd(
       isSubscribed: _subscriptionService.isSubscribed,
     );
     if (!mounted) return;
     final selected = await Navigator.of(context).push<SearchHistoryEntry>(
       MaterialPageRoute(
-        builder: (_) => HistoryScreen(historyService: _historyService),
+        builder: (_) => HistoryScreen(
+          historyService: _historyService,
+          showAds: !_subscriptionService.isSubscribed,
+          enableRealAds: widget.enableRealAds,
+        ),
       ),
     );
     await _refreshHistoryCount();
     if (selected != null && mounted) {
-      await _interstitialAdService.maybeShowAd(
-        isSubscribed: _subscriptionService.isSubscribed,
-      );
-      if (!mounted) return;
       setState(() {
         _hasSearched = true;
         _isLoadingLocation = false;
@@ -1026,7 +1024,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _openLocationInMaps(LocationResult location) async {
-    await _interstitialAdService.maybeShowAd(
+    await _interstitialAdService.showAd(
       isSubscribed: _subscriptionService.isSubscribed,
     );
     if (!mounted) return;
@@ -1056,7 +1054,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _shareCurrentLocation(LocationResult location) async {
-    await _interstitialAdService.maybeShowAd(
+    await _interstitialAdService.showAd(
       isSubscribed: _subscriptionService.isSubscribed,
     );
     if (!mounted) return;

@@ -82,8 +82,8 @@ class SubscriptionScreen extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       isPro
-                          ? 'Thank you for supporting the app! You have ad-free access and Google Maps precision.'
-                          : 'The app is free forever with OpenStreetMap and ads. Upgrade anytime for ad-free lookups and Google Maps precision.',
+                          ? 'Thank you for supporting the app! You have ad-free access and Google Places precision.'
+                          : 'The app is free forever with ads. Upgrade anytime for ad-free access and Google Places precision.',
                       style: const TextStyle(
                         color: AppColors.mintTint,
                         fontSize: 13.5,
@@ -260,13 +260,12 @@ class SubscriptionScreen extends StatelessWidget {
 
   Widget _buildComparisonTable() {
     const rows = <(String, String, String)>[
-      ('GPS Locality & Address', 'Included', 'Included'),
-      ('Map Data Source', 'OpenStreetMap', 'Google Maps'),
-      ('Building / Campus Detection', 'Basic', 'High Precision'),
-      ('Nearby Places Lookup', 'On-demand', 'Google Places'),
+      ('GPS Locality & Address', 'Google Maps', 'Google Maps'),
+      ('Building / Campus Detection', 'Google Maps', 'Google Maps'),
+      ('Nearby Places Lookup', 'OpenStreetMap', 'Google Places'),
       ('Share & Google Maps Link', 'Included', 'Included'),
       ('Local Search History', 'Included', 'Included'),
-      ('Advertisements', 'Banner Ads', 'Ad-Free'),
+      ('Advertisements', 'Banner & Popup', 'Ad-Free'),
     ];
 
     return Card(

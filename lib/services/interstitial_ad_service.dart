@@ -20,7 +20,7 @@ class InterstitialAdService {
   InterstitialAdService({
     this.enableRealAds = true,
     this.actionsPerAd = 3,
-    this.minCooldown = const Duration(seconds: 90),
+    this.minCooldown = Duration.zero,
   });
 
   String get _adUnitId {
@@ -59,8 +59,17 @@ class InterstitialAdService {
     );
   }
 
+  /// Shows an interstitial ad immediately for free users (e.g. Share, Maps, History).
+  Future<bool> showAd({
+    required bool isSubscribed,
+    DateTime? now,
+  }) async {
+    if (isSubscribed) return false;
+    return _presentAd(now: now);
+  }
+
   /// Records a user action and shows a periodic interstitial ad for free users
-  /// only when both [actionsPerAd] and [minCooldown] are satisfied.
+  /// every [actionsPerAd] clicks (e.g., every 3rd click on "Show Nearby Places").
   Future<bool> maybeShowAd({
     required bool isSubscribed,
     DateTime? now,
@@ -73,13 +82,18 @@ class InterstitialAdService {
     }
 
     final currentTime = now ?? DateTime.now();
-    if (_lastShownAt != null &&
+    if (minCooldown > Duration.zero &&
+        _lastShownAt != null &&
         currentTime.difference(_lastShownAt!) < minCooldown) {
       return false;
     }
 
     _actionsSinceLastAd = 0;
-    _lastShownAt = currentTime;
+    return _presentAd(now: currentTime);
+  }
+
+  Future<bool> _presentAd({DateTime? now}) async {
+    _lastShownAt = now ?? DateTime.now();
 
     if (!enableRealAds || !_isMobilePlatform) {
       // In test/non-mobile mode, record that an ad would have been shown

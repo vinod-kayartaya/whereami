@@ -2,13 +2,18 @@ import 'package:flutter/material.dart';
 import '../models/search_history_entry.dart';
 import '../services/history_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ad_banner.dart';
 
 class HistoryScreen extends StatefulWidget {
   final HistoryService historyService;
+  final bool showAds;
+  final bool enableRealAds;
 
   const HistoryScreen({
     super.key,
     required this.historyService,
+    this.showAds = false,
+    this.enableRealAds = true,
   });
 
   @override
@@ -233,10 +238,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 )
               : ListView.separated(
                   padding: const EdgeInsets.all(16),
-                  itemCount: _entries.length,
+                  itemCount: _entries.length +
+                      (widget.showAds ? (_entries.length ~/ 4) : 0),
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
-                    final entry = _entries[index];
+                    if (widget.showAds && (index + 1) % 5 == 0) {
+                      return ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: AdBanner(
+                          showAds: true,
+                          enableRealAds: widget.enableRealAds,
+                        ),
+                      );
+                    }
+                    final entryIndex =
+                        widget.showAds ? index - (index ~/ 5) : index;
+                    final entry = _entries[entryIndex];
                     final isSelected = _selectedIds.contains(entry.id);
 
                     return Dismissible(
