@@ -332,7 +332,7 @@ void main() {
     // Open menu drawer and go to Search History
     await tester.tap(find.byKey(const Key('menu_button')));
     await tester.pumpAndSettle();
-    expect(find.text('Version 2.7.0'), findsOneWidget);
+    expect(find.text('Version 2.7.1'), findsOneWidget);
     await tester.tap(find.byKey(const Key('drawer_subscription_tile')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('free_vs_pro_table')), findsOneWidget);

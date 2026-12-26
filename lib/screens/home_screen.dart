@@ -76,7 +76,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
-  String _appVersion = '2.7.0';
+  String _appVersion = '2.7.1';
 
   @override
   void initState() {
