@@ -20,7 +20,7 @@ class InterstitialAdService {
   InterstitialAdService({
     this.enableRealAds = true,
     this.actionsPerAd = 3,
-    this.minCooldown = Duration.zero,
+    this.minCooldown = const Duration(seconds: 60),
   });
 
   String get _adUnitId {
@@ -59,17 +59,29 @@ class InterstitialAdService {
     );
   }
 
-  /// Shows an interstitial ad immediately for free users (e.g. Share, Maps, History).
+  bool _isWithinCooldown(DateTime currentTime) {
+    return minCooldown > Duration.zero &&
+        _lastShownAt != null &&
+        currentTime.difference(_lastShownAt!) < minCooldown;
+  }
+
+  /// Shows an interstitial ad for free users (e.g. Share, Maps, History),
+  /// respecting the global [minCooldown] so back-to-back popups never occur.
   Future<bool> showAd({
     required bool isSubscribed,
     DateTime? now,
   }) async {
     if (isSubscribed) return false;
-    return _presentAd(now: now);
+    final currentTime = now ?? DateTime.now();
+    if (_isWithinCooldown(currentTime)) {
+      return false;
+    }
+    return _presentAd(now: currentTime);
   }
 
   /// Records a user action and shows a periodic interstitial ad for free users
-  /// every [actionsPerAd] clicks (e.g., every 3rd click on "Show Nearby Places").
+  /// every [actionsPerAd] clicks (e.g., every 3rd click on "Show Nearby Places"),
+  /// respecting [minCooldown].
   Future<bool> maybeShowAd({
     required bool isSubscribed,
     DateTime? now,
@@ -82,9 +94,7 @@ class InterstitialAdService {
     }
 
     final currentTime = now ?? DateTime.now();
-    if (minCooldown > Duration.zero &&
-        _lastShownAt != null &&
-        currentTime.difference(_lastShownAt!) < minCooldown) {
+    if (_isWithinCooldown(currentTime)) {
       return false;
     }
 

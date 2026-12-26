@@ -8,6 +8,7 @@ import '../services/history_service.dart';
 import '../services/interstitial_ad_service.dart';
 import '../services/location_service.dart';
 import '../services/places_service.dart';
+import '../services/rewarded_ad_service.dart';
 import '../services/subscription_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ad_banner.dart';
@@ -21,6 +22,7 @@ class HomeScreen extends StatefulWidget {
   final HistoryService? historyService;
   final SubscriptionService? subscriptionService;
   final InterstitialAdService? interstitialAdService;
+  final RewardedAdService? rewardedAdService;
   final bool enableRealAds;
   final Future<void> Function(NearbyPlace place)? onOpenPlaceDirections;
   final Future<void> Function(String text)? onShareLocation;
@@ -34,6 +36,7 @@ class HomeScreen extends StatefulWidget {
     this.historyService,
     this.subscriptionService,
     this.interstitialAdService,
+    this.rewardedAdService,
     this.enableRealAds = true,
     this.onOpenPlaceDirections,
     this.onShareLocation,
@@ -56,6 +59,8 @@ class _HomeScreenState extends State<HomeScreen>
   late final bool _ownsSubscriptionService;
   late final InterstitialAdService _interstitialAdService;
   late final bool _ownsInterstitialAdService;
+  late final RewardedAdService _rewardedAdService;
+  late final bool _ownsRewardedAdService;
   late final AnimationController _pulseController;
 
   bool _hasSearched = false;
@@ -71,7 +76,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
-  String _appVersion = '2.6.0';
+  String _appVersion = '2.7.0';
 
   @override
   void initState() {
@@ -85,6 +90,9 @@ class _HomeScreenState extends State<HomeScreen>
     _ownsInterstitialAdService = widget.interstitialAdService == null;
     _interstitialAdService = widget.interstitialAdService ??
         InterstitialAdService(enableRealAds: widget.enableRealAds);
+    _ownsRewardedAdService = widget.rewardedAdService == null;
+    _rewardedAdService = widget.rewardedAdService ??
+        RewardedAdService(enableRealAds: widget.enableRealAds);
 
     _pulseController = AnimationController(
       vsync: this,
@@ -98,6 +106,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     if (!_subscriptionService.isSubscribed) {
       _interstitialAdService.preload();
+      _rewardedAdService.preload();
     }
   }
 
@@ -123,6 +132,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
     if (_ownsInterstitialAdService) {
       _interstitialAdService.dispose();
+    }
+    if (_ownsRewardedAdService) {
+      _rewardedAdService.dispose();
     }
     super.dispose();
   }
@@ -197,14 +209,16 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _loadNearbyPlaces() async {
+  Future<void> _loadNearbyPlaces({bool forceGooglePlaces = false}) async {
     final location = _currentLocation;
     if (location == null || _isLoadingPlaces) return;
 
-    await _interstitialAdService.maybeShowAd(
-      isSubscribed: _subscriptionService.isSubscribed,
-    );
-    if (!mounted) return;
+    if (!forceGooglePlaces) {
+      await _interstitialAdService.maybeShowAd(
+        isSubscribed: _subscriptionService.isSubscribed,
+      );
+      if (!mounted) return;
+    }
 
     setState(() {
       _placesRequested = true;
@@ -217,7 +231,7 @@ class _HomeScreenState extends State<HomeScreen>
       final places = await _placesService.fetchNearbyPlaces(
         location.latitude,
         location.longitude,
-        useGoogleApis: _subscriptionService.isSubscribed,
+        useGoogleApis: _subscriptionService.isSubscribed || forceGooglePlaces,
       );
       if (!mounted) return;
       setState(() {
@@ -231,6 +245,20 @@ class _HomeScreenState extends State<HomeScreen>
             'Could not load nearby places right now. Check your internet connection and try again.';
         _isLoadingPlaces = false;
       });
+    }
+  }
+
+  Future<void> _unlockGooglePlacesWithAd() async {
+    final rewarded = await _rewardedAdService.showRewardedAd();
+    if (!mounted) return;
+    if (rewarded) {
+      await _loadNearbyPlaces(forceGooglePlaces: true);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Ad not ready yet. Please try again in a moment.'),
+        ),
+      );
     }
   }
 
@@ -687,7 +715,7 @@ class _HomeScreenState extends State<HomeScreen>
           const SizedBox(height: 12),
           _buildShareButton(location),
           const SizedBox(height: 16),
-          if (!_placesRequested)
+          if (!_placesRequested) ...[
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
@@ -713,7 +741,33 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
               ),
-            )
+            ),
+            if (!_subscriptionService.isSubscribed) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const Key('unlock_google_places_ad_button'),
+                  onPressed: _unlockGooglePlacesWithAd,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.forestGreen,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 12,
+                      horizontal: 16,
+                    ),
+                  ),
+                  icon: const Icon(Icons.play_circle_outline_rounded, size: 20),
+                  label: const Text(
+                    'Unlock Google Places once (Watch Ad)',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ]
           else ...[
             const SizedBox(height: 4),
             Row(
@@ -852,7 +906,20 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               )
             else
-              ...filtered.map(_buildPlaceTile),
+              for (var i = 0; i < filtered.length; i++) ...[
+                _buildPlaceTile(filtered[i]),
+                if (!_subscriptionService.isSubscribed && (i + 1) % 5 == 0)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: AdBanner(
+                        showAds: true,
+                        enableRealAds: widget.enableRealAds,
+                      ),
+                    ),
+                  ),
+              ],
           ],
         ],
       ),
@@ -1083,46 +1150,47 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _openLocationInMaps(LocationResult location) async {
+    if (widget.onOpenLocationInMaps != null) {
+      await widget.onOpenLocationInMaps!(location);
+    } else {
+      final uri = Uri.https('www.google.com', '/maps/search/', {
+        'api': '1',
+        'query': '${location.latitude},${location.longitude}',
+      });
+
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+
+      if (!launched && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open Google Maps.'),
+            backgroundColor: AppColors.dangerRed,
+          ),
+        );
+      }
+    }
+
+    if (!mounted) return;
     await _interstitialAdService.showAd(
       isSubscribed: _subscriptionService.isSubscribed,
     );
-    if (!mounted) return;
-    if (widget.onOpenLocationInMaps != null) {
-      await widget.onOpenLocationInMaps!(location);
-      return;
-    }
-
-    final uri = Uri.https('www.google.com', '/maps/search/', {
-      'api': '1',
-      'query': '${location.latitude},${location.longitude}',
-    });
-
-    final launched = await launchUrl(
-      uri,
-      mode: LaunchMode.externalApplication,
-    );
-
-    if (!launched && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not open Google Maps.'),
-          backgroundColor: AppColors.dangerRed,
-        ),
-      );
-    }
   }
 
   Future<void> _shareCurrentLocation(LocationResult location) async {
-    await _interstitialAdService.showAd(
-      isSubscribed: _subscriptionService.isSubscribed,
-    );
-    if (!mounted) return;
     final message = _buildShareMessage(location);
     if (widget.onShareLocation != null) {
       await widget.onShareLocation!(message);
-      return;
+    } else {
+      await SharePlus.instance.share(ShareParams(text: message));
     }
-    await SharePlus.instance.share(ShareParams(text: message));
+
+    if (!mounted) return;
+    await _interstitialAdService.showAd(
+      isSubscribed: _subscriptionService.isSubscribed,
+    );
   }
 
   String _buildShareMessage(LocationResult location) {

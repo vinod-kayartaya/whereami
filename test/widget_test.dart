@@ -11,6 +11,7 @@ import 'package:whereami/services/history_service.dart';
 import 'package:whereami/services/interstitial_ad_service.dart';
 import 'package:whereami/services/location_service.dart';
 import 'package:whereami/services/places_service.dart';
+import 'package:whereami/services/rewarded_ad_service.dart';
 import 'package:whereami/services/subscription_service.dart';
 
 class _FakeLocationService extends LocationService {
@@ -182,7 +183,11 @@ void main() {
     await tester.tap(find.byKey(const Key('open_in_maps_button')));
     await tester.pumpAndSettle();
     expect(openedMapLocation?.localityName, 'Indiranagar');
-    expect(adService.shownCount, 2);
+    // Still 1 because of 60s global cooldown preventing back-to-back popups
+    expect(adService.shownCount, 1);
+
+    // Free users see the opt-in rewarded ad button to unlock Google Places once
+    expect(find.byKey(const Key('unlock_google_places_ad_button')), findsOneWidget);
 
     // Tap Show Nearby Places to trigger places lookup (1st click: no ad)
     await tester.scrollUntilVisible(
@@ -194,7 +199,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(placesService.callCount, 1);
     expect(placesService.lastUseGoogleApis, isFalse);
-    expect(adService.shownCount, 2);
+    expect(adService.shownCount, 1);
 
     await tester.scrollUntilVisible(
       find.text('Sri Someshwara Temple'),
@@ -327,7 +332,7 @@ void main() {
     // Open menu drawer and go to Search History
     await tester.tap(find.byKey(const Key('menu_button')));
     await tester.pumpAndSettle();
-    expect(find.text('Version 2.6.0'), findsOneWidget);
+    expect(find.text('Version 2.7.0'), findsOneWidget);
     await tester.tap(find.byKey(const Key('drawer_subscription_tile')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('free_vs_pro_table')), findsOneWidget);
@@ -367,28 +372,28 @@ void main() {
     expect(find.text('Ready'), findsOneWidget);
   });
 
-  test('InterstitialAdService shows periodically every 3rd click and immediately on showAd for free users, never for subscribers',
+  test('InterstitialAdService respects 60s global cooldown and 3-click rule for free users, never for subscribers',
       () async {
     final freeAdService = InterstitialAdService(
       enableRealAds: false,
       actionsPerAd: 3,
+      minCooldown: const Duration(seconds: 60),
     );
+    final baseTime = DateTime(2026, 12, 26, 10, 0);
 
-    // maybeShowAd triggers every 3rd click
-    expect(await freeAdService.maybeShowAd(isSubscribed: false), isFalse);
-    expect(await freeAdService.maybeShowAd(isSubscribed: false), isFalse);
-    expect(await freeAdService.maybeShowAd(isSubscribed: false), isTrue);
+    // maybeShowAd triggers on 3rd click
+    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime), isFalse);
+    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 5))), isFalse);
+    expect(await freeAdService.maybeShowAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 10))), isTrue);
     expect(freeAdService.shownCount, 1);
 
-    expect(await freeAdService.maybeShowAd(isSubscribed: false), isFalse);
-    expect(await freeAdService.maybeShowAd(isSubscribed: false), isFalse);
-    expect(await freeAdService.maybeShowAd(isSubscribed: false), isTrue);
-    expect(freeAdService.shownCount, 2);
+    // showAd within 60s cooldown is suppressed
+    expect(await freeAdService.showAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 25))), isFalse);
+    expect(freeAdService.shownCount, 1);
 
-    // showAd triggers immediately every time for free users
-    expect(await freeAdService.showAd(isSubscribed: false), isTrue);
-    expect(await freeAdService.showAd(isSubscribed: false), isTrue);
-    expect(freeAdService.shownCount, 4);
+    // showAd after 60s cooldown succeeds
+    expect(await freeAdService.showAd(isSubscribed: false, now: baseTime.add(const Duration(seconds: 75))), isTrue);
+    expect(freeAdService.shownCount, 2);
 
     // Subscribers never see interstitial ads
     final proAdService = InterstitialAdService(
@@ -396,10 +401,50 @@ void main() {
       actionsPerAd: 3,
     );
     for (var i = 0; i < 6; i++) {
-      expect(await proAdService.maybeShowAd(isSubscribed: true), isFalse);
-      expect(await proAdService.showAd(isSubscribed: true), isFalse);
+      expect(await proAdService.maybeShowAd(isSubscribed: true, now: baseTime.add(Duration(minutes: i * 5))), isFalse);
+      expect(await proAdService.showAd(isSubscribed: true, now: baseTime.add(Duration(minutes: i * 5 + 1))), isFalse);
     }
     expect(proAdService.shownCount, 0);
+  });
+
+  testWidgets('Free user can watch rewarded ad to unlock Google Places for one lookup',
+      (WidgetTester tester) async {
+    final locationService = _FakeLocationService(sampleLocation);
+    final placesService = _FakePlacesService(samplePlaces);
+    final rewardedAdService = RewardedAdService(enableRealAds: false);
+    final subscriptionService = SubscriptionService(
+      initialSubscribed: false,
+      enableStore: false,
+    );
+
+    await tester.pumpWidget(
+      WhereAmIApp(
+        homeOverride: HomeScreen(
+          locationService: locationService,
+          placesService: placesService,
+          historyService: HistoryService(),
+          subscriptionService: subscriptionService,
+          rewardedAdService: rewardedAdService,
+          enableRealAds: false,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('where_am_i_button')));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('unlock_google_places_ad_button')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('unlock_google_places_ad_button')));
+    await tester.pumpAndSettle();
+
+    expect(rewardedAdService.rewardedCount, 1);
+    expect(placesService.callCount, 1);
+    expect(placesService.lastUseGoogleApis, isTrue);
   });
 
   testWidgets('HistoryScreen blends banner ads every 4th row for free users and hides ads for subscribers',
