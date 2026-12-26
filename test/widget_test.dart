@@ -221,13 +221,12 @@ void main() {
     );
     expect(find.text('Emerald Residency Hotel'), findsOneWidget);
 
-    // Button shrank by 50% and slid to center-top under the top bar
+    // Button shrank and docked into the top-right of the AppBar
     final compactSize = tester.getSize(buttonFinder);
-    expect(compactSize.width, closeTo(initialSize.width * 0.5, 1.0));
+    expect(compactSize.width, lessThan(initialSize.width * 0.7));
     final compactCenter = tester.getCenter(buttonFinder);
-    expect(compactCenter.dx, closeTo(400, 1.0));
-    expect(compactCenter.dy, greaterThan(64));
-    expect(compactCenter.dy, lessThan(160));
+    expect(compactCenter.dx, greaterThan(600));
+    expect(compactCenter.dy, lessThan(64));
 
     // Tapping a place opens Google Maps directions for it
     await tester.tap(find.text('Apollo Medical Shop'));
@@ -328,7 +327,7 @@ void main() {
     // Open menu drawer and go to Search History
     await tester.tap(find.byKey(const Key('menu_button')));
     await tester.pumpAndSettle();
-    expect(find.text('Version 2.5.1'), findsOneWidget);
+    expect(find.text('Version 2.6.0'), findsOneWidget);
     await tester.tap(find.byKey(const Key('drawer_subscription_tile')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('free_vs_pro_table')), findsOneWidget);

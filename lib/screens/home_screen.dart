@@ -71,7 +71,7 @@ class _HomeScreenState extends State<HomeScreen>
   PlaceCategory? _selectedCategory;
   DateTime? _viewingTimestamp;
   int _historyCount = 0;
-  String _appVersion = '2.5.1';
+  String _appVersion = '2.6.0';
 
   @override
   void initState() {
@@ -296,14 +296,14 @@ class _HomeScreenState extends State<HomeScreen>
               children: [
                 _buildHeader(),
                 Expanded(
-                  child: Stack(
-                    children: [
-                      _hasSearched
-                          ? _buildResultsArea()
-                          : _buildInitialPrompt(),
-                      _buildAnimatedActionButton(),
-                    ],
-                  ),
+                  child: _hasSearched
+                      ? _buildResultsArea()
+                      : Stack(
+                          children: [
+                            _buildInitialPrompt(),
+                            _buildAnimatedActionButton(),
+                          ],
+                        ),
                 ),
                 AdBanner(
                   showAds: !isSubscribed,
@@ -351,6 +351,61 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
           ),
+          if (_hasSearched)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Tooltip(
+                message: 'Check Again',
+                child: Material(
+                  color: AppColors.emeraldGreen,
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: AppColors.white.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: InkWell(
+                    key: const Key('where_am_i_button'),
+                    onTap: _findWhereAmI,
+                    customBorder: const StadiumBorder(),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_isLoadingLocation)
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.white,
+                              ),
+                            )
+                          else
+                            const Icon(
+                              Icons.my_location_rounded,
+                              color: AppColors.white,
+                              size: 16,
+                            ),
+                          const SizedBox(width: 6),
+                          const Text(
+                            'Locate',
+                            style: TextStyle(
+                              color: AppColors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -626,7 +681,7 @@ class _HomeScreenState extends State<HomeScreen>
       color: AppColors.emeraldGreen,
       onRefresh: _findWhereAmI,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 128, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
         children: [
           _buildLocationCard(location),
           const SizedBox(height: 12),
@@ -864,25 +919,28 @@ class _HomeScreenState extends State<HomeScreen>
                 '${location.latitude.toStringAsFixed(4)}, ${location.longitude.toStringAsFixed(4)}',
                 style: const TextStyle(
                   color: AppColors.mintTint,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  fontFamily: 'monospace',
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Text(
             location.localityName,
             style: const TextStyle(
               color: AppColors.white,
-              fontSize: 26,
-              fontWeight: FontWeight.bold,
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.4,
               height: 1.15,
             ),
           ),
           if (location.venueName != null &&
               location.venueName!.isNotEmpty) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: BoxDecoration(

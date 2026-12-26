@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
 
-/// Green-and-white palette for Where Am I?
+/// Emerald Atlas green-and-white palette for Where Am I?
 class AppColors {
   AppColors._();
 
-  static const Color forestGreen = Color(0xFF0D4F2B);
-  static const Color emeraldGreen = Color(0xFF157F47);
-  static const Color leafGreen = Color(0xFF1E9E58);
-  static const Color brightMint = Color(0xFF34C77B);
-  static const Color mintTint = Color(0xFFDDF4E6);
-  static const Color softMint = Color(0xFFF8FBF9);
+  static const Color forestGreen = Color(0xFF1B4332);
+  static const Color emeraldGreen = Color(0xFF2D6A4F);
+  static const Color leafGreen = Color(0xFF40916C);
+  static const Color brightMint = Color(0xFF52B788);
+  static const Color mintTint = Color(0xFFE8F5E9);
+  static const Color softMint = Color(0xFFF4F8F5);
   static const Color white = Color(0xFFFFFFFF);
-  static const Color textDark = Color(0xFF0D2818);
+  static const Color textDark = Color(0xFF112419);
   static const Color textMuted = Color(0xFF4A6B57);
-  static const Color borderGreen = Color(0xFFDCECE2);
+  static const Color borderGreen = Color(0xFFD8E7DD);
   static const Color dangerRed = Color(0xFFC62828);
   static const Color proGold = Color(0xFFD97706);
   static const Color proGoldSoft = Color(0xFFFEF3C7);
@@ -49,18 +49,43 @@ class AppTheme {
         color: AppColors.white,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           side: const BorderSide(color: AppColors.borderGreen, width: 1),
         ),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: AppColors.white,
-        selectedColor: AppColors.emeraldGreen,
-        labelStyle: const TextStyle(color: AppColors.textDark),
-        secondaryLabelStyle: const TextStyle(color: AppColors.white),
+        selectedColor: AppColors.forestGreen,
+        labelStyle: const TextStyle(
+          color: AppColors.textDark,
+          fontWeight: FontWeight.w500,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          color: AppColors.white,
+          fontWeight: FontWeight.w600,
+        ),
         side: const BorderSide(color: AppColors.borderGreen),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.emeraldGreen,
+          foregroundColor: AppColors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: AppColors.white,
+          foregroundColor: AppColors.forestGreen,
+          side: const BorderSide(color: AppColors.borderGreen, width: 1.2),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
